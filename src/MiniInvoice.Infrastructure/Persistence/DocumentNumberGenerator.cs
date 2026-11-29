@@ -1,6 +1,5 @@
 using System.Data;
 using Microsoft.Data.SqlClient;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Domain.Documents;
@@ -31,13 +30,6 @@ internal sealed class DocumentNumberGenerator(AppDbContext db) : IDocumentNumber
         OUTPUT inserted.LastNumber AS [Value];
         """;
 
-    // Demo mode. SQLite allows one writer at a time and EF starts transactions with BEGIN
-    // IMMEDIATE, so this upsert is serialized just like the SQL Server version.
-    private const string NextNumberSqlite = """
-        INSERT INTO "DocumentSequence" ("DocumentType", "Period", "LastNumber") VALUES (@documentType, @period, 1)
-        ON CONFLICT ("DocumentType", "Period") DO UPDATE SET "LastNumber" = "LastNumber" + 1
-        RETURNING "LastNumber" AS "Value";
-        """;
 
     public async Task<string> NextAsync(DocumentType type, DateTimeOffset issuedAt, CancellationToken cancellationToken = default)
     {
@@ -52,13 +44,8 @@ internal sealed class DocumentNumberGenerator(AppDbContext db) : IDocumentNumber
 
         // Parameter types match the columns (tinyint, char(6)) so the primary-key seek is used
         // and only this one row/range is locked.
-        var numbers = db.Database.IsSqlite()
-            ? await db.Database
-                .SqlQueryRaw<int>(
-                    NextNumberSqlite,
-                    new SqliteParameter("@documentType", (byte)type),
-                    new SqliteParameter("@period", period))
-                .ToListAsync(cancellationToken)
+        var numbers = !db.Database.IsSqlServer()
+            ? await NextNumberUpsertAsync(type, period, cancellationToken)
             : await db.Database
                 .SqlQueryRaw<int>(
                     NextNumberSql,
@@ -68,4 +55,17 @@ internal sealed class DocumentNumberGenerator(AppDbContext db) : IDocumentNumber
 
         return DocumentNumbers.Format(type, period, numbers.Single());
     }
+
+    /// <summary>
+    /// SQLite and Postgres (demo modes). On Postgres, ON CONFLICT DO UPDATE locks the counter row
+    /// until the transaction ends, so concurrent issuers queue exactly as with SQL Server's
+    /// MERGE ... HOLDLOCK. SQLite allows a single writer, and EF starts its transactions with
+    /// BEGIN IMMEDIATE, which gives the same result.
+    /// </summary>
+    private Task<List<int>> NextNumberUpsertAsync(DocumentType type, string period, CancellationToken cancellationToken) =>
+        db.Database.SqlQuery<int>($"""
+            INSERT INTO "DocumentSequence" ("DocumentType", "Period", "LastNumber") VALUES ({(short)type}, {period}, 1)
+            ON CONFLICT ("DocumentType", "Period") DO UPDATE SET "LastNumber" = "DocumentSequence"."LastNumber" + 1
+            RETURNING "LastNumber" AS "Value"
+            """).ToListAsync(cancellationToken);
 }
