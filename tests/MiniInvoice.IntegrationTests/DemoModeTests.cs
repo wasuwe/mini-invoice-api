@@ -1,0 +1,172 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using FluentAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using MiniInvoice.Domain.Documents;
+
+namespace MiniInvoice.IntegrationTests;
+
+/// <summary>
+/// The same API in demo mode: SQLite file + in-memory audit log, no Docker needed.
+/// Proves the demo on Vercel behaves like the real thing, including numbering under concurrency.
+/// </summary>
+public sealed class DemoApiFactory : WebApplicationFactory<Program>
+{
+    private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"mini-invoice-demo-test-{Guid.NewGuid():N}.db");
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Production");
+        builder.UseSetting("DemoMode:Enabled", "true");
+        builder.UseSetting("DemoMode:DatabasePath", _databasePath);
+        builder.UseSetting("Swagger:Enabled", "true");
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); // release the file before deleting it
+        File.Delete(_databasePath);
+    }
+}
+
+public class DemoModeTests(DemoApiFactory factory) : IClassFixture<DemoApiFactory>
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private readonly HttpClient _client = factory.CreateClient();
+
+    [Fact]
+    public async Task Starts_with_sample_data_and_needs_no_external_databases()
+    {
+        (await _client.GetAsync("/health/ready")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _client.GetAsync("/swagger/v1/swagger.json")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var customers = await _client.GetFromJsonAsync<PageDto<CustomerDto>>("/api/v1/customers?search=สยามเทค", Json);
+        customers!.TotalCount.Should().Be(2);
+
+        var invoices = await _client.GetFromJsonAsync<PageDto<SummaryDto>>("/api/v1/invoices?pageSize=100", Json);
+        invoices!.Items.Select(i => i.Status).Should().Contain(["Draft", "Issued", "Paid", "Void"]);
+        invoices.Items.Select(i => i.CreatedAt).Should().BeInDescendingOrder("newest first must work on SQLite too");
+    }
+
+    [Fact]
+    public async Task Full_flow_issue_pay_replay_and_audit()
+    {
+        var customerId = await CreateCustomerAsync();
+        var draftId = await CreateDraftAsync(customerId, 1000m);
+
+        var issue = await _client.PostAsync($"/api/v1/invoices/{draftId}/issue", null);
+        issue.StatusCode.Should().Be(HttpStatusCode.OK);
+        var issued = await issue.Content.ReadFromJsonAsync<InvoiceDto>(Json);
+        issued!.DocumentNumber.Should().MatchRegex($@"^INV-{DocumentNumbers.PeriodOf(DateTimeOffset.UtcNow)}-\d{{4}}$");
+        issued.AmountDue.Should().Be(1070m);
+
+        var key = Guid.NewGuid().ToString();
+        var first = await PayAsync(draftId, key, 1070m);
+        var retry = await PayAsync(draftId, key, 1070m);
+        first.StatusCode.Should().Be(HttpStatusCode.Created, await first.Content.ReadAsStringAsync());
+        retry.Headers.GetValues("Idempotent-Replayed").Should().Equal("true");
+        (await PayAsync(draftId, key, 1m)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        var invoice = await _client.GetFromJsonAsync<InvoiceDto>($"/api/v1/invoices/{draftId}", Json);
+        invoice!.Status.Should().Be("Paid");
+        invoice.Balance.Should().Be(0m);
+
+        var audit = await _client.GetFromJsonAsync<PageDto<AuditDto>>($"/api/v1/invoices/{draftId}/audit", Json);
+        audit!.Items.Select(a => a.Action).Should().Equal("DraftCreated", "Issued", "PaymentRecorded");
+
+        (await _client.DeleteAsync($"/api/v1/customers/{customerId}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Concurrent_issues_get_unique_consecutive_numbers()
+    {
+        const int count = 15;
+        var customerId = await CreateCustomerAsync();
+        var drafts = new List<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            drafts.Add(await CreateDraftAsync(customerId, 100m));
+        }
+
+        var responses = await Task.WhenAll(drafts.Select(id => _client.PostAsync($"/api/v1/invoices/{id}/issue", null)));
+
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        var numbers = (await Task.WhenAll(responses.Select(async r => (await r.Content.ReadFromJsonAsync<InvoiceDto>(Json))!.DocumentNumber!)))
+            .Select(n => int.Parse(n.Split('-')[^1], CultureInfo.InvariantCulture))
+            .Order()
+            .ToList();
+        numbers.Should().Equal(Enumerable.Range(numbers[0], count));
+    }
+
+    [Fact]
+    public async Task Concurrent_payments_with_the_same_key_record_one_payment()
+    {
+        var customerId = await CreateCustomerAsync();
+        var invoiceId = await CreateDraftAsync(customerId, 1000m);
+        (await _client.PostAsync($"/api/v1/invoices/{invoiceId}/issue", null)).EnsureSuccessStatusCode();
+        var key = Guid.NewGuid().ToString();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => PayAsync(invoiceId, key, 100m)));
+
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Created);
+        var payments = await _client.GetFromJsonAsync<PageDto<PaymentDto>>($"/api/v1/invoices/{invoiceId}/payments", Json);
+        payments!.TotalCount.Should().Be(1);
+        (await _client.GetFromJsonAsync<InvoiceDto>($"/api/v1/invoices/{invoiceId}", Json))!.AmountPaid.Should().Be(100m);
+    }
+
+    private Task<HttpResponseMessage> PayAsync(Guid invoiceId, string key, decimal amount)
+    {
+        var today = DateOnly.FromDateTime(DocumentNumbers.ToThaiTime(DateTimeOffset.UtcNow).DateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/invoices/{invoiceId}/payments")
+        {
+            Content = JsonContent.Create(new { amount, paidOn = today, method = "BankTransfer" }),
+        };
+        request.Headers.Add("Idempotency-Key", key);
+        return _client.SendAsync(request);
+    }
+
+    private async Task<Guid> CreateCustomerAsync()
+    {
+        var digits = Enumerable.Range(0, 12).Select(_ => Random.Shared.Next(10)).ToArray();
+        var taxId = string.Concat(digits) + (11 - digits.Select((d, i) => d * (13 - i)).Sum() % 11) % 10;
+        var response = await _client.PostAsJsonAsync("/api/v1/customers", new { name = "ลูกค้าทดสอบ demo", taxId });
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<IdDto>())!.Id;
+    }
+
+    private async Task<Guid> CreateDraftAsync(Guid customerId, decimal price)
+    {
+        var response = await _client.PostAsJsonAsync("/api/v1/invoices", new
+        {
+            customerId,
+            vatMode = "Exclusive",
+            withholdingTaxRate = 0,
+            lines = new object[] { new { description = "ค่าบริการ", unit = "งาน", quantity = 1, unitPrice = price } },
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<IdDto>())!.Id;
+    }
+
+    private sealed record IdDto(Guid Id);
+
+    private sealed record CustomerDto(Guid Id, string Name);
+
+    private sealed record SummaryDto(Guid Id, string Status, DateTimeOffset CreatedAt);
+
+    private sealed record InvoiceDto(Guid Id, string Status, string? DocumentNumber, decimal AmountDue, decimal AmountPaid, decimal Balance);
+
+    private sealed record PaymentDto(Guid Id, string ReceiptNumber);
+
+    private sealed record AuditDto(string Action);
+
+    private sealed record PageDto<T>(IReadOnlyList<T> Items, int TotalCount);
+}

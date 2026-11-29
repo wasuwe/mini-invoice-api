@@ -27,7 +27,14 @@ try
     builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(options =>
-        options.SwaggerDoc("v1", new() { Title = "Mini Invoice API", Version = "v1" }));
+        options.SwaggerDoc("v1", new()
+        {
+            Title = "Mini Invoice API",
+            Version = "v1",
+            Description = builder.Configuration.GetValue<bool>("DemoMode:Enabled")
+                ? "Demo mode: sample data in a temporary SQLite database. Anything you create is reset when the server sleeps (about 5 minutes without traffic)."
+                : null,
+        }));
 
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
@@ -36,21 +43,36 @@ try
 
     var app = builder.Build();
 
-    if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
+    // `--migrate [--seed]`: prepare the database (SQL migrations, Mongo index, optional sample
+    // data) and exit without starting the web server. Used for hosts where every cold start
+    // should not pay for a migration check, such as Vercel.
+    var migrateOnly = args.Contains("--migrate");
+
+    // Demo mode: a fresh SQLite database per instance, filled with sample data on every start.
+    var demoMode = app.Configuration.GetValue<bool>("DemoMode:Enabled");
+
+    if (migrateOnly || demoMode || app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
     {
         await app.Services.MigrateDatabaseAsync();
     }
 
-    if (app.Configuration.GetValue<bool>("Database:SeedSampleData"))
+    if (args.Contains("--seed") || demoMode || app.Configuration.GetValue<bool>("Database:SeedSampleData"))
     {
         await app.Services.SeedSampleDataAsync();
+    }
+
+    if (migrateOnly)
+    {
+        Log.Information("Database is up to date; exiting (--migrate)");
+        return;
     }
 
     app.UseExceptionHandler();
     app.UseStatusCodePages();
     app.UseSerilogRequestLogging();
 
-    if (app.Environment.IsDevelopment())
+    // Swagger is on in Development; a public demo can turn it on with Swagger__Enabled=true.
+    if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
     {
         app.UseSwagger();
         app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "Mini Invoice API v1"));
