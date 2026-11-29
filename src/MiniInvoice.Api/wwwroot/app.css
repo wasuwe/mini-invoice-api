@@ -123,3 +123,16 @@ dialog label { display: grid; gap: 4px; font-size: 14px; }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
 .line { display: grid; grid-template-columns: 1fr 90px auto; gap: 8px; margin-bottom: 8px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+.user-chip { font-size: 14px; color: var(--muted); margin-right: 8px; }
+.user-chip strong { color: var(--text); }
+nav { display: flex; align-items: center; gap: 12px; }
+
+.login { max-width: 760px; margin: 32px auto; padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.login h2 { font-size: 20px; margin-bottom: 4px; }
+.roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
+.roles button { display: grid; gap: 4px; text-align: left; padding: 14px; }
+.roles button span { color: var(--muted); font-size: 13px; }
+.login-form { display: grid; gap: 10px; margin-top: 10px; max-width: 360px; }
+.login-form label { display: grid; gap: 4px; font-size: 14px; }
+details summary { cursor: pointer; color: var(--accent); }

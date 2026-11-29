@@ -16,6 +16,8 @@
       </div>
     </div>
     <nav>
+      <span class="user-chip" id="user-chip" hidden></span>
+      <button type="button" class="link" id="logout-btn" hidden>ออกจากระบบ</button>
       <a href="swagger/" target="_blank" rel="noopener">API (Swagger)</a>
     </nav>
   </header>
@@ -24,7 +26,27 @@
     นี่คือระบบสาธิต ข้อมูลเป็นตัวอย่างและผู้เยี่ยมชมทุกคนใช้ร่วมกัน อย่าใส่ข้อมูลจริง
   </p>
 
-  <main class="layout">
+  <section class="login" id="login" hidden aria-labelledby="login-title">
+    <h2 id="login-title">เข้าสู่ระบบ</h2>
+    <p class="sub">เลือกบทบาทเพื่อทดลองใช้งานทันที แต่ละบทบาทเห็นและทำได้ต่างกัน</p>
+    <div class="roles" id="role-buttons">
+      <button type="button" data-role="Admin"><strong>ผู้ดูแลระบบ</strong><span>ทำได้ทุกอย่าง รวมถึงสินค้าและผู้ใช้</span></button>
+      <button type="button" data-role="Accountant"><strong>ฝ่ายบัญชี</strong><span>ออกใบแจ้งหนี้ รับชำระ ยกเลิก ลดหนี้ รายงาน</span></button>
+      <button type="button" data-role="Sales"><strong>ฝ่ายขาย</strong><span>ลูกค้าและใบร่าง ออกใบหรือรับเงินไม่ได้</span></button>
+      <button type="button" data-role="Auditor"><strong>ผู้ตรวจสอบ</strong><span>ดูได้ทุกอย่าง แก้ไขไม่ได้</span></button>
+    </div>
+    <details>
+      <summary>เข้าด้วยอีเมลและรหัสผ่าน</summary>
+      <form id="login-form" class="login-form">
+        <label>อีเมล <input type="email" id="login-email" autocomplete="username" required></label>
+        <label>รหัสผ่าน <input type="password" id="login-password" autocomplete="current-password" required></label>
+        <button type="submit" class="primary">เข้าสู่ระบบ</button>
+      </form>
+    </details>
+    <p class="error" id="login-error" role="alert"></p>
+  </section>
+
+  <main class="layout" id="app" hidden>
     <section class="panel" aria-labelledby="list-title">
       <div class="panel-head">
         <h2 id="list-title">ใบแจ้งหนี้</h2>
