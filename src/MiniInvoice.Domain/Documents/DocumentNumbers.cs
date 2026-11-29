@@ -25,6 +25,7 @@ public static class DocumentNumbers
     {
         DocumentType.Invoice => "INV",
         DocumentType.Receipt => "RC",
+        DocumentType.CreditNote => "CN",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 

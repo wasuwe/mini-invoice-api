@@ -90,6 +90,11 @@ public sealed class InvoiceService(
             throw new ConflictException($"Invoice {invoice.DocumentNumber} has payments and cannot be voided.");
         }
 
+        if (invoice.CreditedAmount != 0)
+        {
+            throw new ConflictException($"Invoice {invoice.DocumentNumber} has credit notes and cannot be voided.");
+        }
+
         invoice.Void(request.Reason, clock.GetUtcNow());
         await unitOfWork.SaveChangesAsync(ct);
         await AuditAsync(invoice, "Voided", ct, ("reason", invoice.VoidReason));
