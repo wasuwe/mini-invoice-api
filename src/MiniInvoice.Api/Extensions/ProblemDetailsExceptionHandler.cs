@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using MiniInvoice.Application.Approvals;
 using MiniInvoice.Application.Common;
 
 namespace MiniInvoice.Api.Extensions;
@@ -34,6 +35,19 @@ internal sealed class ProblemDetailsExceptionHandler(IProblemDetailsService prob
                 Status = StatusCodes.Status409Conflict,
                 Title = "Conflict with existing data.",
                 Detail = conflict.Message,
+            },
+            ApprovalRequiredException required => new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "Approval required.",
+                Detail = required.Message,
+                Extensions = { ["approvalRequired"] = true },
+            },
+            ForbiddenException forbidden => new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "Not allowed.",
+                Detail = forbidden.Message,
             },
             UnauthorizedException unauthorized => new ProblemDetails
             {

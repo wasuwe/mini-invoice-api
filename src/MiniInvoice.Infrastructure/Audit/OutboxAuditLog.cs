@@ -12,9 +12,20 @@ namespace MiniInvoice.Infrastructure.Audit;
 /// </summary>
 internal sealed class OutboxAuditLog(AppDbContext db, ICurrentUser currentUser, MongoAuditStore? mongo = null) : IAuditLog
 {
+    private DateTimeOffset _lastAt = DateTimeOffset.MinValue;
+
     /// <summary>Stages the entry, stamped with the signed-in user unless it names an actor itself.</summary>
-    public void Record(AuditEntry entry) =>
-        db.AuditOutbox.Add(AuditOutboxMessage.From(entry with { Actor = entry.Actor ?? currentUser.Name }));
+    /// <remarks>
+    /// Entries recorded in one request often share a timestamp; each is nudged 1 ms after the
+    /// previous so the trail keeps the order they happened in. 1 ms survives every store
+    /// (MongoDB keeps milliseconds).
+    /// </remarks>
+    public void Record(AuditEntry entry)
+    {
+        var at = entry.At <= _lastAt ? _lastAt.AddMilliseconds(1) : entry.At;
+        _lastAt = at;
+        db.AuditOutbox.Add(AuditOutboxMessage.From(entry with { At = at, Actor = entry.Actor ?? currentUser.Name }));
+    }
 
     public async Task<PagedResult<AuditEntry>> ListAsync(
         string entityType, string entityId, PageQuery query, CancellationToken cancellationToken = default)
