@@ -2,7 +2,26 @@
 
 [![CI](https://github.com/wasuwe/mini-invoice-api/actions/workflows/ci.yml/badge.svg)](https://github.com/wasuwe/mini-invoice-api/actions/workflows/ci.yml)
 
-A small invoicing API built with ASP.NET Core (.NET 10). Transactional data lives in SQL Server; the document audit trail lives in MongoDB.
+## 🚀 Live demo
+
+**https://mini-invoice-api.vercel.app** · API docs: **[/swagger](https://mini-invoice-api.vercel.app/swagger)**
+
+Sign in with one click as any role, or use one of these accounts (password `Demo@1234`):
+
+| Role | Email | Can do |
+| --- | --- | --- |
+| Admin (ผู้ดูแลระบบ) | `admin@demo.local` | Everything, incl. products and users |
+| Accountant (ฝ่ายบัญชี) | `accountant@demo.local` | Issue invoices, record payments, void, credit notes, reports |
+| Sales (ฝ่ายขาย) | `sales@demo.local` | Customers and draft invoices |
+| Auditor (ผู้ตรวจสอบ) | `auditor@demo.local` | Read everything, change nothing |
+
+Try: the dashboard (sales, receivables, AR aging) → open an invoice → download the Thai tax-invoice PDF → record a payment → see the audit trail name who did it.
+
+> Demo data is shared by every visitor; please don't enter real information. The demo runs on Vercel with a Neon Postgres database ([how](docs/deploy-vercel.md)).
+
+## About
+
+An invoicing system for Thai businesses built with ASP.NET Core (.NET 10): customers and products, VAT-inclusive/exclusive invoices with withholding tax, monthly document numbering, idempotent payments, credit notes, a sales tax report and a Thai tax-invoice PDF. In production mode transactional data lives in SQL Server and the audit trail in MongoDB; the public demo runs the same code on Postgres.
 
 ## Quick start
 
