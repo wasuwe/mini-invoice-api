@@ -17,6 +17,12 @@ public interface IInvoiceRepository
     /// <summary>Several invoices by id, read-only (no lines).</summary>
     Task<IReadOnlyList<Invoice>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
 
+    /// <summary>Drafts, open (issued) invoices and anything issued on or after <paramref name="issuedFrom"/>. Read-only, no lines.</summary>
+    Task<IReadOnlyList<Invoice>> ListForDashboardAsync(DateOnly issuedFrom, CancellationToken cancellationToken = default);
+
+    /// <summary>A customer's numbered invoices (issued, paid, void). Read-only, no lines.</summary>
+    Task<IReadOnlyList<Invoice>> ListNumberedForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default);
+
     Task<bool> AnyForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default);
 
     Task<bool> AnyForProductAsync(Guid productId, CancellationToken cancellationToken = default);

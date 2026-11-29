@@ -19,5 +19,8 @@ internal sealed class CreditNoteRepository(AppDbContext db) : ICreditNoteReposit
             .OrderBy(c => c.DocumentNumber)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<CreditNote>> ListForInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken = default) =>
+        await db.CreditNotes.AsNoTracking().Where(c => invoiceIds.Contains(c.InvoiceId)).ToListAsync(cancellationToken);
+
     public void Add(CreditNote creditNote) => db.CreditNotes.Add(creditNote);
 }
