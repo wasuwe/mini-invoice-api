@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<CustomerService>();
         services.AddScoped<ProductService>();
         services.AddScoped<InvoiceService>();
+        services.AddScoped<InvoiceDocumentService>();
         services.AddScoped<PaymentService>();
 
         return services;

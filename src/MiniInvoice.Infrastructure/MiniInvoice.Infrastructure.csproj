@@ -9,6 +9,12 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.0" />
     <PackageReference Include="MongoDB.Driver" Version="3.14.1" />
+    <PackageReference Include="QuestPDF" Version="2026.9.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Sarabun (SIL Open Font License 1.1, see Sarabun-OFL.txt): Thai glyphs for generated PDFs. -->
+    <EmbeddedResource Include="Documents\Fonts\*.ttf" />
   </ItemGroup>
 
   <PropertyGroup>
