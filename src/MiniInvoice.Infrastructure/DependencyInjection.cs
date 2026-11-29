@@ -10,6 +10,7 @@ using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
+using MiniInvoice.Application.Settings;
 using MiniInvoice.Infrastructure.Audit;
 using MiniInvoice.Infrastructure.Documents;
 using MiniInvoice.Infrastructure.Persistence;
@@ -31,6 +32,7 @@ public static class DependencyInjection
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
         services.AddScoped<ICreditNoteRepository, CreditNoteRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<ICompanyProfileRepository, CompanyProfileRepository>();
 
         // The API host replaces this with the signed-in user; elsewhere actions are by "system".
         services.TryAddScoped<ICurrentUser, SystemUser>();
@@ -41,6 +43,11 @@ public static class DependencyInjection
         var demo = configuration.GetSection(DemoModeOptions.SectionName).Get<DemoModeOptions>() ?? new DemoModeOptions();
         services.AddSingleton(demo);
         services.AddSingleton(new DemoSignInOptions(demo.Enabled));
+
+        // Maker-checker is on by default in the public demo, off unless configured elsewhere.
+        services.AddSingleton(new ApprovalPolicy(
+            configuration.GetValue<bool?>("Approvals:Enabled") ?? demo.Enabled,
+            configuration.GetValue<decimal?>("Approvals:CreditNoteLimit") ?? 10_000m));
 
         if (demo.Enabled && PostgresSettings.FromConfiguration(configuration) is { } postgres)
         {
