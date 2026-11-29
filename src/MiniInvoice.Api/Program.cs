@@ -1,4 +1,5 @@
 using MiniInvoice.Api.Extensions;
+using MiniInvoice.Api.Seeding;
 using MiniInvoice.Application;
 using MiniInvoice.Infrastructure;
 using MiniInvoice.Infrastructure.Persistence;
@@ -31,12 +32,18 @@ try
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
     builder.Services.AddAppHealthChecks(builder.Configuration);
+    builder.Services.AddScoped<SampleDataSeeder>();
 
     var app = builder.Build();
 
     if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
     {
         await app.Services.MigrateDatabaseAsync();
+    }
+
+    if (app.Configuration.GetValue<bool>("Database:SeedSampleData"))
+    {
+        await app.Services.SeedSampleDataAsync();
     }
 
     app.UseExceptionHandler();

@@ -35,6 +35,12 @@ internal sealed class ProblemDetailsExceptionHandler(IProblemDetailsService prob
                 Title = "Conflict with existing data.",
                 Detail = conflict.Message,
             },
+            IdempotencyKeyReusedException reused => new ProblemDetails
+            {
+                Status = StatusCodes.Status422UnprocessableEntity,
+                Title = "Idempotency-Key reused with a different request.",
+                Detail = reused.Message,
+            },
             _ => null,
         };
 
@@ -53,7 +59,8 @@ internal sealed class ProblemDetailsExceptionHandler(IProblemDetailsService prob
     }
 
     // Match the JSON property names clients send: "TaxId" -> "taxId", "Lines[0].ProductId" -> "lines[0].productId".
+    // Header names such as "Idempotency-Key" are left as they are.
     private static string ToCamelCase(string name) =>
-        string.Join('.', name.Split('.').Select(part =>
+        name.Contains('-') ? name : string.Join('.', name.Split('.').Select(part =>
             string.IsNullOrEmpty(part) ? part : char.ToLowerInvariant(part[0]) + part[1..]));
 }
