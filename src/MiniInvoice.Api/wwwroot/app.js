@@ -15,6 +15,16 @@ const actionText = {
 let selectedId = null;
 let products = [];
 
+// ---------- session ----------
+// The access token lives in sessionStorage: it ends with the tab and is never sent to other sites.
+const roleText = { Admin: "ผู้ดูแลระบบ", Accountant: "ฝ่ายบัญชี", Sales: "ฝ่ายขาย", Auditor: "ผู้ตรวจสอบ" };
+const can = {
+  editDrafts: (r) => ["Admin", "Accountant", "Sales"].includes(r),
+  accounting: (r) => ["Admin", "Accountant"].includes(r),
+};
+let session = JSON.parse(sessionStorage.getItem("mi-session") || "null");
+const role = () => session?.user?.role;
+
 // ---------- helpers ----------
 
 function el(tag, props = {}, ...children) {
@@ -34,8 +44,19 @@ function el(tag, props = {}, ...children) {
 async function request(path, options = {}) {
   const response = await fetch(`${api}/${path}`, {
     ...options,
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(session ? { Authorization: `Bearer ${session.accessToken}` } : {}),
+      ...(options.headers || {}),
+    },
   });
+  if (response.status === 401 && !path.startsWith("auth/")) {
+    showLogin("เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง");
+    throw new Error("ต้องเข้าสู่ระบบ");
+  }
+  if (response.status === 403) {
+    throw new Error(`บทบาท${roleText[role()] ?? ""}ไม่มีสิทธิ์ทำรายการนี้`);
+  }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     const fieldErrors = body?.errors ? Object.values(body.errors).flat().join(" ") : "";
@@ -91,9 +112,9 @@ function renderDetail(inv, audit, payments) {
   };
 
   const toolbar = el("div", { class: "toolbar" },
-    el("a", { class: "button", href: `${api}/invoices/${inv.id}/pdf`, target: "_blank", rel: "noopener" }, "📄 PDF"));
+    el("button", { type: "button", onclick: () => openPdf(inv.id) }, "📄 PDF"));
 
-  if (inv.status === "Draft") {
+  if (inv.status === "Draft" && can.accounting(role())) {
     const issue = el("button", { type: "button", class: "primary" }, "ออกใบแจ้งหนี้");
     issue.addEventListener("click", () => busy(issue, async () => {
       await request(`invoices/${inv.id}/issue`, { method: "POST" });
@@ -107,11 +128,13 @@ function renderDetail(inv, audit, payments) {
       await loadList();
     }));
     toolbar.append(issue, remove);
+  } else if (inv.status === "Draft" && can.editDrafts(role())) {
+    toolbar.append(el("span", { class: "meta" }, "ฝ่ายบัญชีเป็นผู้ออกใบแจ้งหนี้"));
   }
 
   const sections = [];
 
-  if (inv.status === "Issued") {
+  if (inv.status === "Issued" && can.accounting(role())) {
     const amount = el("input", { type: "number", min: "0.01", step: "0.01", value: inv.balance.toFixed(2), "aria-label": "จำนวนเงิน" });
     const method = el("select", { "aria-label": "วิธีชำระ" },
       Object.entries(methodText).map(([value, text]) => el("option", { value }, text)));
@@ -175,9 +198,18 @@ function renderDetail(inv, audit, payments) {
         el("li", {}, el("time", {}, fmtDate(p.paidOn)), `${p.receiptNumber} · ${methodText[p.method] ?? p.method} · ${money.format(p.amount)}`)))) : null,
     el("div", { class: "box" }, el("h3", {}, "ประวัติ (audit log)"),
       el("ul", { class: "audit" }, audit.map((a) =>
-        el("li", {}, el("time", {}, new Date(a.at).toLocaleTimeString("th-TH")), actionText[a.action] ?? a.action)))),
+        el("li", {}, el("time", {}, new Date(a.at).toLocaleTimeString("th-TH")), actionText[a.action] ?? a.action, el("span", { class: "meta" }, ` · ${a.actor}`))))),
   ];
   document.getElementById("detail").replaceChildren(...parts.flat().filter(Boolean));
+}
+
+async function openPdf(id) {
+  // The PDF endpoint needs the bearer token, so fetch it and show the bytes in a new tab.
+  const response = await fetch(`${api}/invoices/${id}/pdf`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
+  if (!response.ok) return;
+  const url = URL.createObjectURL(await response.blob());
+  window.open(url, "_blank", "noopener");
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 // ---------- new draft ----------
@@ -243,7 +275,53 @@ document.getElementById("add-line").addEventListener("click", addLine);
 document.getElementById("draft-form").addEventListener("submit", submitDraft);
 document.getElementById("draft-cancel").addEventListener("click", () => document.getElementById("draft-dialog").close());
 
-loadList().catch((e) => {
-  document.getElementById("list-empty").hidden = false;
-  document.getElementById("list-empty").textContent = `โหลดข้อมูลไม่ได้: ${e.message}`;
+function showLogin(message = "") {
+  session = null;
+  sessionStorage.removeItem("mi-session");
+  document.getElementById("app").hidden = true;
+  document.getElementById("login").hidden = false;
+  document.getElementById("user-chip").hidden = true;
+  document.getElementById("logout-btn").hidden = true;
+  document.getElementById("login-error").textContent = message;
+}
+
+function startApp() {
+  document.getElementById("login").hidden = true;
+  document.getElementById("app").hidden = false;
+  const chip = document.getElementById("user-chip");
+  chip.replaceChildren(el("strong", {}, session.user.displayName), ` · ${roleText[session.user.role] ?? session.user.role}`);
+  chip.hidden = false;
+  document.getElementById("logout-btn").hidden = false;
+  document.getElementById("new-draft-btn").hidden = !can.editDrafts(role());
+  document.getElementById("detail").replaceChildren(el("p", { class: "placeholder" }, "เลือกใบแจ้งหนี้ทางซ้ายเพื่อดูรายละเอียด"));
+  loadList().catch((e) => {
+    document.getElementById("list-empty").hidden = false;
+    document.getElementById("list-empty").textContent = `โหลดข้อมูลไม่ได้: ${e.message}`;
+  });
+}
+
+async function signIn(path, body) {
+  const error = document.getElementById("login-error");
+  error.textContent = "";
+  try {
+    session = await request(path, { method: "POST", body: JSON.stringify(body) });
+    sessionStorage.setItem("mi-session", JSON.stringify(session));
+    startApp();
+  } catch (e) {
+    error.textContent = e.message;
+  }
+}
+
+document.querySelectorAll("#role-buttons button").forEach((button) =>
+  button.addEventListener("click", () => signIn("auth/demo-login", { role: button.dataset.role })));
+document.getElementById("login-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  signIn("auth/login", {
+    email: document.getElementById("login-email").value,
+    password: document.getElementById("login-password").value,
+  });
 });
+document.getElementById("logout-btn").addEventListener("click", () => showLogin());
+
+if (session && new Date(session.expiresAt) > new Date()) startApp();
+else showLogin();
