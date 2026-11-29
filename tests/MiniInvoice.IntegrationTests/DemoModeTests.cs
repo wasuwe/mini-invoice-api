@@ -7,6 +7,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using MiniInvoice.Domain.Documents;
+using MiniInvoice.IntegrationTests.Infrastructure;
 
 namespace MiniInvoice.IntegrationTests;
 
@@ -23,6 +24,10 @@ public class DemoApiFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Production");
         builder.UseSetting("DemoMode:Enabled", "true");
         builder.UseSetting("DemoMode:DatabasePath", _databasePath);
+
+        // Force the per-instance SQLite store even if the machine has a Postgres URL configured.
+        builder.UseSetting("DATABASE_URL", "");
+        builder.UseSetting("ConnectionStrings:Postgres", "");
         builder.UseSetting("Swagger:Enabled", "true");
 
         // These tests create many records quickly; RateLimitTests covers the limiter.
@@ -42,7 +47,15 @@ public class DemoApiFactory : WebApplicationFactory<Program>
     }
 }
 
-public class DemoModeTests(DemoApiFactory factory) : IClassFixture<DemoApiFactory>
+/// <summary>The demo on per-instance SQLite (no Docker needed).</summary>
+public class SqliteDemoModeTests(DemoApiFactory factory) : DemoModeTests<DemoApiFactory>(factory);
+
+/// <summary>The demo on a shared Postgres database (what the Vercel demo uses with Neon).</summary>
+public class PostgresDemoModeTests(PostgresDemoFactory factory) : DemoModeTests<PostgresDemoFactory>(factory);
+
+/// <summary>Full demo flow; runs once per store via the classes above.</summary>
+public abstract class DemoModeTests<TFactory>(TFactory factory) : IClassFixture<TFactory>
+    where TFactory : WebApplicationFactory<Program>
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -141,6 +154,22 @@ public class DemoModeTests(DemoApiFactory factory) : IClassFixture<DemoApiFactor
         var payments = await _client.GetFromJsonAsync<PageDto<PaymentDto>>($"/api/v1/invoices/{invoiceId}/payments", Json);
         payments!.TotalCount.Should().Be(1);
         (await _client.GetFromJsonAsync<InvoiceDto>($"/api/v1/invoices/{invoiceId}", Json))!.AmountPaid.Should().Be(100m);
+    }
+
+    [Fact]
+    public async Task Concurrent_payments_with_different_keys_never_overpay()
+    {
+        var customerId = await CreateCustomerAsync();
+        var invoiceId = await CreateDraftAsync(customerId, 1000m); // 1,070.00 due
+        (await _client.PostAsync($"/api/v1/invoices/{invoiceId}/issue", null)).EnsureSuccessStatusCode();
+
+        // Each fits the balance alone; all five would pay 1,500.
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => PayAsync(invoiceId, Guid.NewGuid().ToString(), 300m)));
+
+        var created = responses.Count(r => r.StatusCode == HttpStatusCode.Created);
+        created.Should().BeInRange(1, 3);
+        var invoice = await _client.GetFromJsonAsync<InvoiceDto>($"/api/v1/invoices/{invoiceId}", Json);
+        invoice!.AmountPaid.Should().Be(300m * created).And.BeLessThanOrEqualTo(1070m);
     }
 
     private Task<HttpResponseMessage> PayAsync(Guid invoiceId, string key, decimal amount)

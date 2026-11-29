@@ -35,7 +35,11 @@ public static class DependencyInjection
         var demo = configuration.GetSection(DemoModeOptions.SectionName).Get<DemoModeOptions>() ?? new DemoModeOptions();
         services.AddSingleton(demo);
 
-        if (demo.Enabled)
+        if (demo.Enabled && PostgresSettings.FromConfiguration(configuration) is { } postgres)
+        {
+            AddSharedDemoStores(services, postgres);
+        }
+        else if (demo.Enabled)
         {
             AddDemoStores(services, demo);
         }
@@ -47,7 +51,22 @@ public static class DependencyInjection
         return services;
     }
 
-    /// <summary>SQLite file + in-memory audit log: no external services needed.</summary>
+    /// <summary>
+    /// Demo on a shared Postgres database: consistent across every instance the host runs.
+    /// Audit entries live in the outbox table, as in the SQLite demo.
+    /// </summary>
+    private static void AddSharedDemoStores(IServiceCollection services, PostgresSettings postgres)
+    {
+        services.AddSingleton(postgres);
+        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(
+            postgres.ConnectionString,
+            npgsql => npgsql
+                // Serverless Postgres (Neon) may need a moment to wake up from scale-to-zero.
+                .EnableRetryOnFailure(maxRetryCount: 6, maxRetryDelay: TimeSpan.FromSeconds(10), errorCodesToAdd: null)));
+        services.AddScoped<IAuditLog>(sp => new OutboxAuditLog(sp.GetRequiredService<AppDbContext>()));
+    }
+
+    /// <summary>SQLite file per instance: no external services, but each instance has its own data.</summary>
     private static void AddDemoStores(IServiceCollection services, DemoModeOptions demo)
     {
         // Default Timeout is also the SQLite busy timeout, so concurrent writers wait instead of failing.

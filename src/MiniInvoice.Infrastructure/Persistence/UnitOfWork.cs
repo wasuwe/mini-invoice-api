@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using MiniInvoice.Application.Common;
 
@@ -50,6 +51,14 @@ internal sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
         {
             // The service checks uniqueness first; this covers two requests racing past that check.
             throw new ConflictException("The record conflicts with an existing one.", ex);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw new ConflictException("The record conflicts with an existing one.", ex);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.CheckViolation })
+        {
+            throw new ConflictException("The record is referenced by other records or breaks a data constraint.", ex);
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: SqliteUnique or SqlitePrimaryKey })
         {
