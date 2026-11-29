@@ -52,7 +52,7 @@ Runs the API on Vercel's free **Hobby** plan as a container function, with free 
 
 > **Demo only.** The database firewalls below are open to all IPs, because Vercel's and GitHub's outbound IPs change. Use long random passwords, and don't put real customer data here.
 
-Everything stays in the Singapore region to keep the API close to the databases: `vercel.json` pins Vercel to `sin1`.
+Keep the API in the same region as the database: every page makes several queries, so a cross-ocean database adds a lot of latency per page. The live demo's Neon database is in us-east-1, so `vercel.json` pins the API to `iad1`. If you create Neon in Singapore instead, set `"regions": ["sin1"]`.
 
 ## 1. Azure SQL Database (free)
 

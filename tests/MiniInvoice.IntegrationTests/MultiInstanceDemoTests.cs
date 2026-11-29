@@ -50,6 +50,28 @@ public class MultiInstanceDemoTests(PostgresContainerFixture postgres) : IClassF
         }
     }
 
+    [Fact]
+    public async Task Database_that_already_has_other_tables_still_gets_our_schema()
+    {
+        // Hosted Postgres often ships with tables of its own (Neon Auth creates a neon_auth schema);
+        // EnsureCreated() would see "has tables" and skip creating ours.
+        await using var container = PostgresDemoSettings.NewContainer();
+        await container.StartAsync();
+        var connectionString = container.GetConnectionString();
+        await using (var connection = new Npgsql.NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand("CREATE SCHEMA neon_auth; CREATE TABLE neon_auth.users_sync (id text primary key);", connection);
+            await create.ExecuteNonQueryAsync();
+        }
+
+        await using var host = new PostgresDemoHost(connectionString);
+        var client = host.CreateClient();
+
+        var invoices = await client.GetFromJsonAsync<PageDto>("/api/v1/invoices");
+        invoices!.TotalCount.Should().Be(5, "the schema was created and seeded despite the foreign tables");
+    }
+
     [Theory]
     [InlineData(
         "postgresql://neondb_owner:p%40ss@ep-cool-1.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
