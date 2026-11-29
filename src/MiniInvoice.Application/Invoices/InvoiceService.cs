@@ -1,8 +1,10 @@
+using System.Globalization;
 using FluentValidation;
 using FluentValidation.Results;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Products;
+using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
 using MiniInvoice.Domain.Products;
 
@@ -13,7 +15,10 @@ public sealed class InvoiceService(
     ICustomerRepository customers,
     IProductRepository products,
     IUnitOfWork unitOfWork,
+    IDocumentNumberGenerator documentNumbers,
+    IAuditLog audit,
     IValidator<InvoiceRequest> validator,
+    IValidator<VoidInvoiceRequest> voidValidator,
     IValidator<PageQuery> pageValidator,
     TimeProvider clock)
 {
@@ -38,6 +43,7 @@ public sealed class InvoiceService(
 
         invoices.Add(invoice);
         await unitOfWork.SaveChangesAsync(ct);
+        await AuditAsync(invoice, "DraftCreated", ct);
         return InvoiceResponse.From(invoice);
     }
 
@@ -50,6 +56,7 @@ public sealed class InvoiceService(
             customer, request.VatMode, request.WithholdingTaxRate, request.DueDate, request.Notes, lines, clock.GetUtcNow());
 
         await unitOfWork.SaveChangesAsync(ct);
+        await AuditAsync(invoice, "DraftUpdated", ct);
         return InvoiceResponse.From(invoice);
     }
 
@@ -59,6 +66,95 @@ public sealed class InvoiceService(
         var invoice = await FindDraftOrThrowAsync(id, ct);
         invoices.Remove(invoice);
         await unitOfWork.SaveChangesAsync(ct);
+        await AuditAsync(invoice, "DraftDeleted", ct);
+    }
+
+    /// <summary>
+    /// Voids an issued invoice that has no payments. It keeps its document number, so the
+    /// running numbers stay continuous.
+    /// </summary>
+    public async Task<InvoiceResponse> VoidAsync(Guid id, VoidInvoiceRequest request, CancellationToken ct = default)
+    {
+        await voidValidator.EnsureValidAsync(request, ct);
+        var invoice = await FindOrThrowAsync(id, ct);
+
+        if (invoice.Status != InvoiceStatus.Issued)
+        {
+            throw new ConflictException(invoice.Status == InvoiceStatus.Draft
+                ? "Drafts are not voided; delete the draft instead."
+                : $"Invoice is {invoice.Status} and cannot be voided.");
+        }
+
+        if (invoice.AmountPaid != 0)
+        {
+            throw new ConflictException($"Invoice {invoice.DocumentNumber} has payments and cannot be voided.");
+        }
+
+        invoice.Void(request.Reason, clock.GetUtcNow());
+        await unitOfWork.SaveChangesAsync(ct);
+        await AuditAsync(invoice, "Voided", ct, ("reason", invoice.VoidReason));
+        return InvoiceResponse.From(invoice);
+    }
+
+    public async Task<PagedResult<AuditEntryResponse>> AuditTrailAsync(Guid id, PageQuery query, CancellationToken ct = default)
+    {
+        await pageValidator.EnsureValidAsync(query, ct);
+        _ = await FindOrThrowAsync(id, ct);
+        return (await audit.ListAsync(AuditEntityType, id.ToString(), query, ct)).Map(AuditEntryResponse.From);
+    }
+
+    private const string AuditEntityType = "Invoice";
+
+    private Task AuditAsync(Invoice invoice, string action, CancellationToken ct, params (string Key, string? Value)[] extra)
+    {
+        var details = new Dictionary<string, string>
+        {
+            ["status"] = invoice.Status.ToString(),
+            ["total"] = invoice.Total.ToString(CultureInfo.InvariantCulture),
+            ["amountDue"] = invoice.AmountDue.ToString(CultureInfo.InvariantCulture),
+        };
+
+        if (invoice.DocumentNumber is not null)
+        {
+            details["documentNumber"] = invoice.DocumentNumber;
+        }
+
+        foreach (var (key, value) in extra)
+        {
+            if (value is not null)
+            {
+                details[key] = value;
+            }
+        }
+
+        return audit.WriteAsync(new AuditEntry(AuditEntityType, invoice.Id.ToString(), action, clock.GetUtcNow(), details), ct);
+    }
+
+    /// <summary>
+    /// Issues a draft: takes the next invoice number for this month (Thai time) and freezes the
+    /// invoice, in one transaction. If saving fails (e.g. the draft was issued or edited by a
+    /// concurrent request) the transaction rolls back and the number is not used up.
+    /// </summary>
+    public async Task<InvoiceResponse> IssueAsync(Guid id, CancellationToken ct = default)
+    {
+        var invoice = await FindDraftOrThrowAsync(id, ct);
+        var now = clock.GetUtcNow();
+
+        if (invoice.DueDate < Invoice.IssueDateFor(now))
+        {
+            throw new ValidationException(
+                [new ValidationFailure(nameof(InvoiceRequest.DueDate), "Due date is before today's issue date. Update the draft first.")]);
+        }
+
+        await unitOfWork.ExecuteInTransactionAsync(async txCt =>
+        {
+            var number = await documentNumbers.NextAsync(DocumentType.Invoice, now, txCt);
+            invoice.Issue(number, now);
+            await unitOfWork.SaveChangesAsync(txCt);
+        }, ct);
+
+        await AuditAsync(invoice, "Issued", ct);
+        return InvoiceResponse.From(invoice);
     }
 
     private async Task<Invoice> FindOrThrowAsync(Guid id, CancellationToken ct) =>

@@ -15,6 +15,7 @@ services:
       Mongo__ConnectionString: "mongodb://mongo:27017"
       Mongo__Database: mini_invoice
       Database__ApplyMigrationsOnStartup: "true"
+      Database__SeedSampleData: "${SEED_SAMPLE_DATA:-true}"
     depends_on:
       sqlserver:
         condition: service_healthy

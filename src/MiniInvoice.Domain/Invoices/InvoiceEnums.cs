@@ -8,7 +8,11 @@ public enum InvoiceStatus
     /// <summary>Numbered and frozen.</summary>
     Issued = 2,
 
+    /// <summary>Cancelled after issuing. Keeps its document number; never reused.</summary>
     Void = 3,
+
+    /// <summary>Issued and fully paid.</summary>
+    Paid = 4,
 }
 
 /// <summary>How the line prices relate to VAT.</summary>

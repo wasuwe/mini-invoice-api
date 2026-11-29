@@ -1,9 +1,12 @@
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
+using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
 using MiniInvoice.Domain.Customers;
+using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
+using MiniInvoice.Domain.Payments;
 using MiniInvoice.Domain.Products;
 
 namespace MiniInvoice.UnitTests.Application;
@@ -16,6 +19,28 @@ internal sealed class FakeUnitOfWork : IUnitOfWork
     {
         Saves++;
         return Task.CompletedTask;
+    }
+
+    public int Transactions { get; private set; }
+
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
+    {
+        Transactions++;
+        await work(cancellationToken);
+    }
+}
+
+/// <summary>Hands out INV-{period}-0001, -0002, ... like the real sequence, without a database.</summary>
+internal sealed class FakeDocumentNumbers : IDocumentNumberGenerator
+{
+    private readonly Dictionary<(DocumentType, string), int> _last = [];
+
+    public Task<string> NextAsync(DocumentType type, DateTimeOffset issuedAt, CancellationToken cancellationToken = default)
+    {
+        var period = DocumentNumbers.PeriodOf(issuedAt);
+        var next = _last.GetValueOrDefault((type, period)) + 1;
+        _last[(type, period)] = next;
+        return Task.FromResult(DocumentNumbers.Format(type, period, next));
     }
 }
 
@@ -80,4 +105,41 @@ internal sealed class FakeInvoices : IInvoiceRepository
     public void Add(Invoice invoice) => Items.Add(invoice);
 
     public void Remove(Invoice invoice) => Items.Remove(invoice);
+}
+
+internal sealed class FakePayments : IPaymentRepository
+{
+    public List<Payment> Items { get; } = [];
+
+    public Task<Payment?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.FirstOrDefault(p => p.Id == id));
+
+    public Task<PagedResult<Payment>> ListForInvoiceAsync(Guid invoiceId, PageQuery query, CancellationToken cancellationToken = default) =>
+        Task.FromResult(FakeCustomers.Paged(Items.Where(p => p.InvoiceId == invoiceId).ToList(), query));
+
+    public void Add(Payment payment) => Items.Add(payment);
+}
+
+internal sealed class FakeIdempotencyStore : IIdempotencyStore
+{
+    public List<IdempotencyRecord> Items { get; } = [];
+
+    public Task<IdempotencyRecord?> FindAsync(string key, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.FirstOrDefault(r => r.Key == key));
+
+    public void Add(IdempotencyRecord record) => Items.Add(record);
+}
+
+internal sealed class FakeAuditLog : IAuditLog
+{
+    public List<AuditEntry> Entries { get; } = [];
+
+    public Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
+    {
+        Entries.Add(entry);
+        return Task.CompletedTask;
+    }
+
+    public Task<PagedResult<AuditEntry>> ListAsync(string entityType, string entityId, PageQuery query, CancellationToken cancellationToken = default) =>
+        Task.FromResult(FakeCustomers.Paged(Entries.Where(e => e.EntityType == entityType && e.EntityId == entityId).ToList(), query));
 }

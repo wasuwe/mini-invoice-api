@@ -22,7 +22,9 @@ Then open:
 | http://localhost:8080/health/live | Liveness (process is up) |
 | http://localhost:8080/health/ready | Readiness (SQL Server + MongoDB reachable) |
 
-The database schema is created automatically by EF Core migrations on startup. The SQL Server password in `docker-compose.yml` is a local-only default; copy `.env.example` to `.env` to change it.
+The database schema is created automatically by EF Core migrations on startup, and an empty database is filled with Thai sample data: 4 customers, 5 products and invoices in every status (draft, issued, partly paid, paid, void). Set `SEED_SAMPLE_DATA=false` in `.env` to start empty.
+
+`src/MiniInvoice.Api/MiniInvoice.Api.http` walks through the whole flow (customer → product → draft → issue → idempotent payment → audit → void/deactivate). Open it in Visual Studio, Rider or VS Code with the REST Client extension and run the requests top to bottom. The SQL Server password in `docker-compose.yml` is a local-only default; copy `.env.example` to `.env` to change it.
 
 ## Running locally without the API container
 
@@ -83,11 +85,15 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 
 - Money is `decimal` in C# and `decimal(18,2)` in SQL; rounding is `MidpointRounding.AwayFromZero` per line, then summed.
 - Times are stored in UTC as `DateTimeOffset`; document-number months follow Thai local time (UTC+7).
-- Document numbers are assigned when a document is issued, not when the draft is created.
+- Document numbers are assigned when a document is issued (`POST /api/v1/invoices/{id}/issue`), not when the draft is created. Format `INV-yyyyMM-0001`; the counter restarts each Thai-time month and is advanced with `MERGE ... WITH (HOLDLOCK)` in the same transaction as the issue, so a failed issue gives its number back (no gaps, no duplicates).
 - VAT is calculated once on the document subtotal (exclusive: added on top; inclusive: `total × 7/107` extracted). Withholding tax is a percentage of the pre-VAT amount.
 - Invoices copy the customer's details and each product's description, unit and price when the draft is saved, so later edits to customers or products do not change existing invoices.
 - A customer or product that is used on an invoice cannot be deleted (409); deactivate it instead (`POST .../{id}/deactivate`). Inactive ones cannot be put on new drafts.
 - Errors are returned as ProblemDetails (RFC 9457).
+- `POST /api/v1/invoices/{id}/payments` requires an `Idempotency-Key` header (e.g. a new UUID per payment). Retrying with the same key and body returns the original payment with `Idempotent-Replayed: true`; the same key with a different body returns 422. The key is saved in the same transaction as the payment, so concurrent retries still record one payment.
+- Each payment gets a receipt number (`RC-yyyyMM-0001`) from the same sequence mechanism as invoices. An invoice becomes `Paid` when the balance reaches zero.
+- Only issued invoices without payments can be voided; a void invoice keeps its document number.
+- The MongoDB audit log (`GET /api/v1/invoices/{id}/audit`) is written after the SQL transaction commits and is best effort: if MongoDB is down the request still succeeds and the failure is logged. An outbox would make it guaranteed.
 - Routes are versioned under `/api/v1/` and every list endpoint is paged.
 - Secrets come from environment variables or `dotnet user-secrets`, never from committed files.
 
@@ -96,7 +102,7 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - [x] Project skeleton, Docker Compose, health checks, CI
 - [x] Customers and products (CRUD, validation, paging, ProblemDetails)
 - [x] Draft invoices (VAT 7% inclusive/exclusive, withholding tax, line discounts)
-- [ ] Issuing and document numbering (`DocumentSequence`, concurrency)
-- [ ] Payments with `Idempotency-Key`, voiding, MongoDB audit log
-- [ ] Seed data and `.http` samples
+- [x] Issuing and document numbering (`DocumentSequence`, concurrency)
+- [x] Payments with `Idempotency-Key`, voiding, MongoDB audit log
+- [x] Seed data and `.http` samples
 - [ ] AWS deployment

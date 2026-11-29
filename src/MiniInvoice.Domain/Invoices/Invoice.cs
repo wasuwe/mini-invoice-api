@@ -1,4 +1,5 @@
 using MiniInvoice.Domain.Customers;
+using MiniInvoice.Domain.Documents;
 
 namespace MiniInvoice.Domain.Invoices;
 
@@ -17,6 +18,7 @@ public class Invoice
 {
     public const int MaxLines = 200;
     public const int NotesMaxLength = 1000;
+    public const int VoidReasonMaxLength = 500;
 
     private readonly List<InvoiceLine> _lines = [];
 
@@ -84,6 +86,21 @@ public class Invoice
     /// <summary>What the customer actually pays: total − withholding tax.</summary>
     public decimal AmountDue { get; private set; }
 
+    /// <summary>Sum of recorded payments.</summary>
+    public decimal AmountPaid { get; private set; }
+
+    /// <summary>What is still owed: amount due − amount paid. A void invoice owes nothing.</summary>
+    public decimal Balance => Status == InvoiceStatus.Void ? 0m : AmountDue - AmountPaid;
+
+    public DateTimeOffset? VoidedAt { get; private set; }
+
+    public string? VoidReason { get; private set; }
+
+    /// <summary>Tax-invoice date: the Thai local date on which the invoice was issued.</summary>
+    public DateOnly? IssueDate { get; private set; }
+
+    public DateTimeOffset? IssuedAt { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -104,6 +121,78 @@ public class Invoice
     {
         EnsureDraft();
         ApplyDraft(customer, vatMode, withholdingTaxRate, dueDate, notes, lines, now);
+    }
+
+    /// <summary>The Thai local date the invoice would carry if it were issued at <paramref name="now"/>.</summary>
+    public static DateOnly IssueDateFor(DateTimeOffset now) =>
+        DateOnly.FromDateTime(DocumentNumbers.ToThaiTime(now).DateTime);
+
+    /// <summary>
+    /// Freezes the draft under <paramref name="documentNumber"/>. After this the invoice can no
+    /// longer be edited or deleted.
+    /// </summary>
+    public void Issue(string documentNumber, DateTimeOffset now)
+    {
+        EnsureDraft();
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentNumber);
+
+        var issueDate = IssueDateFor(now);
+        if (DueDate < issueDate)
+        {
+            throw new InvalidOperationException("Due date cannot be before the issue date.");
+        }
+
+        Status = InvoiceStatus.Issued;
+        DocumentNumber = documentNumber;
+        IssueDate = issueDate;
+        IssuedAt = now;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Adds a payment to an issued invoice; it becomes <see cref="InvoiceStatus.Paid"/> once nothing is owed.</summary>
+    public void ApplyPayment(decimal amount, DateTimeOffset now)
+    {
+        if (Status != InvoiceStatus.Issued)
+        {
+            throw new InvalidOperationException($"Invoice is {Status}; payments can only be recorded on issued invoices.");
+        }
+
+        if (amount <= 0 || amount > Balance)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amount), amount, $"Amount must be between 0.01 and the balance {Balance}.");
+        }
+
+        AmountPaid += amount;
+        if (Balance == 0)
+        {
+            Status = InvoiceStatus.Paid;
+        }
+
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Cancels an issued invoice that has no payments. The document number stays on the void
+    /// invoice so the numbering has no gaps.
+    /// </summary>
+    public void Void(string reason, DateTimeOffset now)
+    {
+        if (Status != InvoiceStatus.Issued)
+        {
+            throw new InvalidOperationException($"Invoice is {Status}; only issued invoices can be voided.");
+        }
+
+        if (AmountPaid != 0)
+        {
+            throw new InvalidOperationException("Invoice has payments and cannot be voided.");
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        Status = InvoiceStatus.Void;
+        VoidReason = reason.Trim();
+        VoidedAt = now;
+        UpdatedAt = now;
     }
 
     public void EnsureDraft()
