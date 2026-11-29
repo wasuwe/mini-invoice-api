@@ -14,7 +14,7 @@ namespace MiniInvoice.IntegrationTests;
 /// The same API in demo mode: SQLite file + in-memory audit log, no Docker needed.
 /// Proves the demo on Vercel behaves like the real thing, including numbering under concurrency.
 /// </summary>
-public sealed class DemoApiFactory : WebApplicationFactory<Program>
+public class DemoApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"mini-invoice-demo-test-{Guid.NewGuid():N}.db");
 
@@ -24,6 +24,14 @@ public sealed class DemoApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("DemoMode:Enabled", "true");
         builder.UseSetting("DemoMode:DatabasePath", _databasePath);
         builder.UseSetting("Swagger:Enabled", "true");
+
+        // These tests create many records quickly; RateLimitTests covers the limiter.
+        builder.UseSetting("RateLimiting:Enabled", "false");
+        ConfigureMore(builder);
+    }
+
+    protected virtual void ConfigureMore(IWebHostBuilder builder)
+    {
     }
 
     protected override void Dispose(bool disposing)

@@ -42,6 +42,7 @@ try
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
     builder.Services.AddAppHealthChecks(builder.Configuration);
+    builder.Services.AddAppRateLimiting(builder.Configuration);
     builder.Services.AddScoped<SampleDataSeeder>();
 
     var app = builder.Build();
@@ -72,6 +73,7 @@ try
 
     app.UseExceptionHandler();
     app.UseStatusCodePages();
+    app.UseAppRateLimiting();
     app.UseSerilogRequestLogging();
 
     // Swagger is on in Development; a public demo can turn it on with Swagger__Enabled=true.
