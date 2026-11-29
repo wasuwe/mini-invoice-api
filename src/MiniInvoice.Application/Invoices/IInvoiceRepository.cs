@@ -9,7 +9,7 @@ public interface IInvoiceRepository
     Task<Invoice?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>Newest first; <see cref="PageQuery.Search"/> matches customer name or document number.</summary>
-    Task<PagedResult<Invoice>> ListAsync(PageQuery query, CancellationToken cancellationToken = default);
+    Task<PagedResult<Invoice>> ListAsync(PageQuery query, InvoiceStatus? status = null, CancellationToken cancellationToken = default);
 
     /// <summary>Numbered invoices (any status after draft) issued on Thai dates from..to inclusive. Read-only.</summary>
     Task<IReadOnlyList<Invoice>> ListIssuedBetweenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default);

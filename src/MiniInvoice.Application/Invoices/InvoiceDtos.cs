@@ -1,5 +1,6 @@
 using FluentValidation;
 using MiniInvoice.Application.Common;
+using MiniInvoice.Domain.Common;
 using MiniInvoice.Domain.Invoices;
 
 namespace MiniInvoice.Application.Invoices;
@@ -52,6 +53,7 @@ public sealed record InvoiceResponse(
     decimal VatableAmount,
     decimal VatAmount,
     decimal Total,
+    string TotalInWords,
     decimal WithholdingTaxAmount,
     decimal AmountDue,
     decimal AmountPaid,
@@ -83,6 +85,7 @@ public sealed record InvoiceResponse(
         i.VatableAmount,
         i.VatAmount,
         i.Total,
+        ThaiBahtText.Convert(i.Total),
         i.WithholdingTaxAmount,
         i.AmountDue,
         i.AmountPaid,

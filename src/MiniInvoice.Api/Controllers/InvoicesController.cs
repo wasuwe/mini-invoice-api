@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using MiniInvoice.Api.Security;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Invoices;
+using MiniInvoice.Domain.Invoices;
 
 namespace MiniInvoice.Api.Controllers;
 
@@ -16,8 +17,8 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
     [HttpGet]
     [ProducesResponseType<PagedResult<InvoiceSummaryResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    public Task<PagedResult<InvoiceSummaryResponse>> List([FromQuery] PageQuery query, CancellationToken ct) =>
-        invoices.ListAsync(query, ct);
+    public Task<PagedResult<InvoiceSummaryResponse>> List([FromQuery] PageQuery query, [FromQuery] InvoiceStatus? status, CancellationToken ct) =>
+        invoices.ListAsync(query, status, ct);
 
     [HttpGet("{id:guid}", Name = nameof(GetInvoice))]
     [ProducesResponseType<InvoiceResponse>(StatusCodes.Status200OK)]
