@@ -59,15 +59,17 @@ public sealed class PaymentService(
             return earlier;
         }
 
-        var invoice = await invoices.FindAsync(invoiceId, ct) ?? throw new NotFoundException("Invoice", invoiceId);
-        EnsurePayable(invoice, request);
-
         var now = clock.GetUtcNow();
+        Invoice invoice = null!;
         Payment payment = null!;
         try
         {
             await unitOfWork.ExecuteInTransactionAsync(async txCt =>
             {
+                // Loaded and checked on every attempt, so a retried transaction sees the current balance.
+                invoice = await invoices.FindAsync(invoiceId, txCt) ?? throw new NotFoundException("Invoice", invoiceId);
+                EnsurePayable(invoice, request);
+
                 var receiptNumber = await documentNumbers.NextAsync(DocumentType.Receipt, now, txCt);
                 payment = new Payment(invoice.Id, receiptNumber, request.Amount, request.PaidOn, request.Method, request.Reference, now);
 

@@ -1,0 +1,11 @@
+# Only what Dockerfile.vercel copies is needed to build the image on Vercel.
+.git/
+.github/
+**/bin/
+**/obj/
+tests/
+infra/
+*.md
+docker-compose.yml
+.env
+.env.*

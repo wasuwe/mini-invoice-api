@@ -1,5 +1,9 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MiniInvoice.Infrastructure.Persistence;
 using Testcontainers.MongoDb;
 using Testcontainers.MsSql;
 
@@ -17,6 +21,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly MongoDbContainer _mongo = new MongoDbBuilder("mongo:7")
         .Build();
 
+    /// <summary>Lets a test inject one transient SQL failure; inactive until armed.</summary>
+    public FailOnceInterceptor Faults { get; } = new();
+
     public async Task InitializeAsync()
     {
         await Task.WhenAll(_sql.StartAsync(), _mongo.StartAsync());
@@ -30,6 +37,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Mongo:Database", "mini_invoice_tests");
         builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
         builder.UseSetting("Database:SeedSampleData", "false");
+        builder.ConfigureTestServices(services =>
+            services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(Faults)));
     }
 
     async Task IAsyncLifetime.DisposeAsync()

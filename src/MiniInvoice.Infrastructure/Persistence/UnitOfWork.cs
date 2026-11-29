@@ -12,12 +12,22 @@ internal sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
     // 547: foreign key or check constraint violation.
     private const int ConstraintViolationError = 547;
 
-    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
+    public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
     {
-        // Disposing without Commit rolls back, so an exception anywhere in work undoes everything.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await work(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        // With EnableRetryOnFailure, EF refuses user transactions unless they run inside the
+        // execution strategy, which then replays the whole block on a transient error.
+        var strategy = db.Database.CreateExecutionStrategy();
+
+        return strategy.ExecuteAsync(async ct =>
+        {
+            // Forget entities from earlier reads or a failed attempt; work reloads what it needs.
+            db.ChangeTracker.Clear();
+
+            // Disposing without Commit rolls back, so an exception anywhere in work undoes everything.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await work(ct);
+            await transaction.CommitAsync(ct);
+        }, cancellationToken);
     }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)

@@ -36,21 +36,33 @@ try
 
     var app = builder.Build();
 
-    if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
+    // `--migrate [--seed]`: prepare the database (SQL migrations, Mongo index, optional sample
+    // data) and exit without starting the web server. Used for hosts where every cold start
+    // should not pay for a migration check, such as Vercel.
+    var migrateOnly = args.Contains("--migrate");
+
+    if (migrateOnly || app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
     {
         await app.Services.MigrateDatabaseAsync();
     }
 
-    if (app.Configuration.GetValue<bool>("Database:SeedSampleData"))
+    if (args.Contains("--seed") || app.Configuration.GetValue<bool>("Database:SeedSampleData"))
     {
         await app.Services.SeedSampleDataAsync();
+    }
+
+    if (migrateOnly)
+    {
+        Log.Information("Database is up to date; exiting (--migrate)");
+        return;
     }
 
     app.UseExceptionHandler();
     app.UseStatusCodePages();
     app.UseSerilogRequestLogging();
 
-    if (app.Environment.IsDevelopment())
+    // Swagger is on in Development; a public demo can turn it on with Swagger__Enabled=true.
+    if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Swagger:Enabled"))
     {
         app.UseSwagger();
         app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "Mini Invoice API v1"));
