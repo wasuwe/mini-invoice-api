@@ -493,3 +493,8 @@ CLAUDE.md
 .cursorrules
 .github/copilot-instructions.md
 .aider*
+
+# Vercel CLI: project link and pulled environment (contains an OIDC token)
+.vercel
+.env*
+!.env.example
