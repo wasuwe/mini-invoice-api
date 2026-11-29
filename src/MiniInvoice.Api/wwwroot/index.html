@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mini Invoice · ระบบใบแจ้งหนี้และใบกำกับภาษี</title>
-  <link rel="stylesheet" href="app.css?v=3">
+  <link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
   <!-- Sign-in -->
@@ -47,7 +47,7 @@
   <!-- Application -->
   <div class="shell" id="app" hidden>
     <aside class="sidebar" aria-label="เมนูหลัก">
-      <div class="brand"><span class="brand-mark">฿</span><div><div class="brand-name">Mini Invoice</div><div class="brand-org">บริษัท มินิ อินวอยซ์ เดโม จำกัด</div></div></div>
+      <div class="brand"><span class="brand-mark">฿</span><div><div class="brand-name">Mini Invoice</div><div class="brand-org" id="org-name"></div></div></div>
       <nav class="nav" id="nav"></nav>
       <div class="sidebar-foot">Demo environment · API v1</div>
     </aside>
@@ -71,6 +71,6 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

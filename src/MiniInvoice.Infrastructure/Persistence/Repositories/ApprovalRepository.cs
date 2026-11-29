@@ -15,6 +15,9 @@ internal sealed class ApprovalRepository(AppDbContext db) : IApprovalRepository
     public Task<bool> AnyPendingAsync(Guid invoiceId, ApprovalKind kind, CancellationToken cancellationToken = default) =>
         db.ApprovalRequests.AnyAsync(a => a.InvoiceId == invoiceId && a.Kind == kind && a.Status == ApprovalStatus.Pending, cancellationToken);
 
+    public async Task<IReadOnlyList<ApprovalRequest>> PendingForInvoiceAsync(Guid invoiceId, CancellationToken cancellationToken = default) =>
+        await db.ApprovalRequests.Where(a => a.InvoiceId == invoiceId && a.Status == ApprovalStatus.Pending).ToListAsync(cancellationToken);
+
     public Task<PagedResult<ApprovalRequest>> ListAsync(ApprovalStatus? status, Guid? invoiceId, PageQuery query, CancellationToken cancellationToken = default)
     {
         IQueryable<ApprovalRequest> requests = db.ApprovalRequests.AsNoTracking();
