@@ -1,0 +1,51 @@
+using Microsoft.AspNetCore.Mvc;
+using MiniInvoice.Application.Common;
+using MiniInvoice.Application.Products;
+
+namespace MiniInvoice.Api.Controllers;
+
+[ApiController]
+[Route("api/v1/products")]
+[Produces("application/json")]
+public sealed class ProductsController(ProductService products) : ControllerBase
+{
+    /// <summary>Lists products ordered by SKU. <c>search</c> matches SKU or name.</summary>
+    [HttpGet]
+    [ProducesResponseType<PagedResult<ProductResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public Task<PagedResult<ProductResponse>> List([FromQuery] PageQuery query, CancellationToken ct) =>
+        products.ListAsync(query, ct);
+
+    [HttpGet("{id:guid}", Name = nameof(GetProduct))]
+    [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<ProductResponse> GetProduct(Guid id, CancellationToken ct) =>
+        products.GetAsync(id, ct);
+
+    [HttpPost]
+    [ProducesResponseType<ProductResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Create(ProductRequest request, CancellationToken ct)
+    {
+        var created = await products.CreateAsync(request, ct);
+        return CreatedAtRoute(nameof(GetProduct), new { id = created.Id }, created);
+    }
+
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<ProductResponse> Update(Guid id, ProductRequest request, CancellationToken ct) =>
+        products.UpdateAsync(id, request, ct);
+
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await products.DeleteAsync(id, ct);
+        return NoContent();
+    }
+}

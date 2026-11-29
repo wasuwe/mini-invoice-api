@@ -21,6 +21,7 @@ try
 
     builder.Services.AddControllers();
     builder.Services.AddProblemDetails();
+    builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(options =>
         options.SwaggerDoc("v1", new() { Title = "Mini Invoice API", Version = "v1" }));
