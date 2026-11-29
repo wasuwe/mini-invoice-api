@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini Invoice เดโม</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">฿</span>
+      <div>
+        <h1>Mini Invoice</h1>
+        <p class="sub">ระบบออกใบแจ้งหนี้ / ใบกำกับภาษี · เดโม</p>
+      </div>
+    </div>
+    <nav>
+      <a href="swagger/" target="_blank" rel="noopener">API (Swagger)</a>
+    </nav>
+  </header>
+
+  <p class="notice" id="demo-notice">
+    นี่คือระบบสาธิต ข้อมูลเป็นตัวอย่างและจะรีเซ็ตเมื่อเซิร์ฟเวอร์ว่างประมาณ 5 นาที อย่าใส่ข้อมูลจริง
+  </p>
+
+  <main class="layout">
+    <section class="panel" aria-labelledby="list-title">
+      <div class="panel-head">
+        <h2 id="list-title">ใบแจ้งหนี้</h2>
+        <button type="button" class="primary" id="new-draft-btn">+ สร้างใบร่าง</button>
+      </div>
+      <input type="search" id="search" placeholder="ค้นหาชื่อลูกค้าหรือเลขที่เอกสาร" aria-label="ค้นหา">
+      <ul class="invoice-list" id="invoice-list" aria-live="polite"></ul>
+      <p class="empty" id="list-empty" hidden>ไม่พบใบแจ้งหนี้</p>
+    </section>
+
+    <section class="panel detail" id="detail" aria-live="polite">
+      <p class="placeholder">เลือกใบแจ้งหนี้ทางซ้ายเพื่อดูรายละเอียด</p>
+    </section>
+  </main>
+
+  <dialog id="draft-dialog">
+    <form id="draft-form" method="dialog">
+      <h2>สร้างใบร่าง</h2>
+      <label>ลูกค้า
+        <select id="draft-customer" required></select>
+      </label>
+      <div class="row">
+        <label>ราคา
+          <select id="draft-vat">
+            <option value="Exclusive">ยังไม่รวม VAT (บวกเพิ่ม 7%)</option>
+            <option value="Inclusive">รวม VAT แล้ว</option>
+          </select>
+        </label>
+        <label>หัก ณ ที่จ่าย
+          <select id="draft-wht">
+            <option value="0">ไม่หัก</option>
+            <option value="1">1%</option>
+            <option value="2">2%</option>
+            <option value="3">3%</option>
+            <option value="5">5%</option>
+          </select>
+        </label>
+      </div>
+      <fieldset>
+        <legend>รายการ</legend>
+        <div id="draft-lines"></div>
+        <button type="button" class="link" id="add-line">+ เพิ่มรายการ</button>
+      </fieldset>
+      <p class="error" id="draft-error" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="draft-cancel">ยกเลิก</button>
+        <button type="submit" class="primary" id="draft-submit">บันทึกใบร่าง</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="line-template">
+    <div class="line">
+      <select class="line-product" aria-label="สินค้า"></select>
+      <input class="line-qty" type="number" min="0.0001" step="any" value="1" aria-label="จำนวน">
+      <button type="button" class="link line-remove" aria-label="ลบรายการ">✕</button>
+    </div>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>

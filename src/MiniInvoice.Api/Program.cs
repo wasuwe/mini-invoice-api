@@ -83,6 +83,10 @@ try
         app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "Mini Invoice API v1"));
     }
 
+    // Demo UI (wwwroot/index.html) at "/".
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+
     app.MapControllers();
     app.MapAppHealthChecks();
 

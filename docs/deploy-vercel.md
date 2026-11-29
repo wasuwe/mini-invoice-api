@@ -1,6 +1,6 @@
 # Free demo on Vercel
 
-Live demo: **https://mini-invoice-api.vercel.app/swagger** (demo mode, see below).
+Live demo: **https://mini-invoice-api.vercel.app** (web UI) and **/swagger** (API). Both run in demo mode, described below.
 
 There are two ways to run it:
 

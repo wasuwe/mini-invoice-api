@@ -66,6 +66,18 @@ public class DemoModeTests(DemoApiFactory factory) : IClassFixture<DemoApiFactor
     }
 
     [Fact]
+    public async Task Root_serves_the_demo_page_and_its_assets()
+    {
+        var page = await _client.GetAsync("/");
+
+        page.StatusCode.Should().Be(HttpStatusCode.OK);
+        page.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
+        (await page.Content.ReadAsStringAsync()).Should().Contain("Mini Invoice").And.Contain("app.js");
+        (await _client.GetAsync("/app.js")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _client.GetAsync("/app.css")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Full_flow_issue_pay_replay_and_audit()
     {
         var customerId = await CreateCustomerAsync();
