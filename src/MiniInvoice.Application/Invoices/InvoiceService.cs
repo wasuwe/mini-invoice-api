@@ -20,7 +20,8 @@ public sealed class InvoiceService(
     IValidator<InvoiceRequest> validator,
     IValidator<VoidInvoiceRequest> voidValidator,
     IValidator<PageQuery> pageValidator,
-    TimeProvider clock)
+    TimeProvider clock,
+    Settings.ApprovalPolicy? approvalPolicy = null)
 {
     private const string Resource = "Invoice";
 
@@ -97,6 +98,12 @@ public sealed class InvoiceService(
         if (invoice.CreditedAmount != 0)
         {
             throw new ConflictException($"Invoice {invoice.DocumentNumber} has credit notes and cannot be voided.");
+        }
+
+        if (approvalPolicy?.VoidNeedsApproval == true)
+        {
+            throw new Approvals.ApprovalRequiredException(
+                "Voiding an invoice needs a second person's approval: submit an approval request (POST /api/v1/approvals).");
         }
 
         invoice.Void(request.Reason, clock.GetUtcNow());

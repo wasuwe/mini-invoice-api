@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using MiniInvoice.Application.Approvals;
 using MiniInvoice.Application.Auth;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.CreditNotes;
@@ -33,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<ICreditNoteRepository, CreditNoteRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ICompanyProfileRepository, CompanyProfileRepository>();
+        services.AddScoped<IApprovalRepository, ApprovalRepository>();
 
         // The API host replaces this with the signed-in user; elsewhere actions are by "system".
         services.TryAddScoped<ICurrentUser, SystemUser>();
