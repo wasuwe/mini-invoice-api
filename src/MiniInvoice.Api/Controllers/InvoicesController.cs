@@ -62,6 +62,23 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
     public Task<InvoiceResponse> Void(Guid id, VoidInvoiceRequest request, CancellationToken ct) =>
         invoices.VoidAsync(id, request, ct);
 
+    /// <summary>
+    /// Thai invoice / tax invoice as an A4 PDF. Drafts carry a "ฉบับร่าง" watermark and void
+    /// invoices a "ยกเลิก" watermark.
+    /// </summary>
+    [HttpGet("{id:guid}/pdf")]
+    [Produces("application/pdf")]
+    [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK, "application/pdf")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IActionResult> Pdf(Guid id, [FromServices] InvoiceDocumentService documents, CancellationToken ct)
+    {
+        var document = await documents.RenderPdfAsync(id, ct);
+
+        // Inline so a browser shows it; the file name is used when the user saves it.
+        Response.Headers.ContentDisposition = $"inline; filename=\"{document.FileName}\"";
+        return File(document.Content, document.ContentType);
+    }
+
     /// <summary>What happened to the invoice, oldest first (from the MongoDB audit log).</summary>
     [HttpGet("{id:guid}/audit")]
     [ProducesResponseType<PagedResult<AuditEntryResponse>>(StatusCodes.Status200OK)]

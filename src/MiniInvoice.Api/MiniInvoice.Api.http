@@ -120,6 +120,9 @@ GET {{api}}/invoices/{{createDraft.response.body.$.id}}/payments
 ### The invoice now shows amountPaid and balance
 GET {{api}}/invoices/{{createDraft.response.body.$.id}}
 
+### Tax invoice PDF (Thai, A4). Open the response in a browser or save it.
+GET {{api}}/invoices/{{createDraft.response.body.$.id}}/pdf
+
 ### Audit trail from MongoDB: DraftCreated, DraftUpdated, Issued, PaymentRecorded
 GET {{api}}/invoices/{{createDraft.response.body.$.id}}/audit
 

@@ -79,6 +79,7 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 | Audit store | MongoDB 7 | Audit entries have a flexible shape. |
 | Validation | FluentValidation | Rules live outside controllers and are unit-testable. |
 | Logging | Serilog (JSON to console) | Structured logs. |
+| PDF | QuestPDF (Community license) + Sarabun font (SIL OFL 1.1, embedded) | Renders Thai text correctly in a container, with no system fonts required. QuestPDF's Community license is free for individuals, open source and companies under USD 1M revenue. |
 | Tests | xUnit, FluentAssertions, Testcontainers | Fast unit tests plus integration tests on real databases. |
 
 ## Conventions
@@ -90,6 +91,7 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - Invoices copy the customer's details and each product's description, unit and price when the draft is saved, so later edits to customers or products do not change existing invoices.
 - A customer or product that is used on an invoice cannot be deleted (409); deactivate it instead (`POST .../{id}/deactivate`). Inactive ones cannot be put on new drafts.
 - Errors are returned as ProblemDetails (RFC 9457).
+- `GET /api/v1/invoices/{id}/pdf` renders a Thai invoice / tax invoice (A4) with seller and buyer tax IDs and branches, VAT, withholding tax and the total in Thai words. Dates are printed in the Buddhist Era, as Thai documents customarily are. Drafts and void invoices carry a watermark. The seller block comes from the `Seller` configuration section (the defaults describe a fictional company).
 - `POST /api/v1/invoices/{id}/payments` requires an `Idempotency-Key` header (e.g. a new UUID per payment). Retrying with the same key and body returns the original payment with `Idempotent-Replayed: true`; the same key with a different body returns 422. The key is saved in the same transaction as the payment, so concurrent retries still record one payment.
 - Each payment gets a receipt number (`RC-yyyyMM-0001`) from the same sequence mechanism as invoices. An invoice becomes `Paid` when the balance reaches zero.
 - Only issued invoices without payments can be voided; a void invoice keeps its document number.
