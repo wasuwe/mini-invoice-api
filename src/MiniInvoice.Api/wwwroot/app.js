@@ -114,7 +114,7 @@ const hideTip = () => { tooltipEl().hidden = true; };
 // ---------------------------------------------------------------- API
 
 class ApiError extends Error {
-  constructor(message, status) { super(message); this.status = status; }
+  constructor(message, status, correlationId) { super(message); this.status = status; this.correlationId = correlationId; }
 }
 
 // Server messages are English and may contain ids; map the common ones to plain Thai.
@@ -157,7 +157,10 @@ async function api(path, { method = "GET", body, headers = {}, raw = false } = {
     if (response.status === 403) throw new ApiError(`บทบาท${ROLE[role()] ?? ""}ไม่มีสิทธิ์ทำรายการนี้`);
     if (response.status === 429) throw new ApiError("มีการเรียกใช้งานถี่เกินไป กรุณารอสักครู่");
     const fieldErrors = problem?.errors ? Object.values(problem.errors).flat().join(" ") : "";
-    throw new ApiError(fieldErrors || friendlyMessage(response.status, problem) || problem?.detail || "ไม่สามารถทำรายการได้", response.status);
+    const reference = response.headers.get("X-Correlation-Id");
+    const message = fieldErrors || friendlyMessage(response.status, problem) || problem?.detail || "ไม่สามารถทำรายการได้";
+    // Server faults show the reference so the user can quote it to support.
+    throw new ApiError(response.status >= 500 && reference ? `${message} (รหัสอ้างอิง ${reference})` : message, response.status, reference);
   }
 
   if (raw) return response;
@@ -341,6 +344,7 @@ function errorPage(error, hash) {
     h("div", { class: "state-icon", "aria-hidden": "true" }, notFound ? "?" : "!"),
     h("h1", { class: "state-title" }, notFound ? "ไม่พบข้อมูล" : "โหลดข้อมูลไม่สำเร็จ"),
     h("p", { class: "muted" }, error.message),
+    error.correlationId ? h("p", { class: "small muted" }, `รหัสอ้างอิง: ${error.correlationId}`) : null,
     h("div", { class: "actions" },
       h("a", { class: "btn btn-primary", href: back[1] }, back[0]),
       notFound ? null : h("button", { type: "button", class: "btn", onclick: () => route() }, "ลองอีกครั้ง")));
