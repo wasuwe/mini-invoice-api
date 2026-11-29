@@ -54,6 +54,10 @@ internal static class MongoAuditLog
         [BsonDateTimeOptions(Kind = DateTimeKind.Utc)]
         public DateTime At { get; set; }
 
+        [BsonElement("actor")]
+        [BsonIgnoreIfNull]
+        public string? Actor { get; set; }
+
         [BsonElement("details")]
         public Dictionary<string, string> Details { get; set; } = [];
 
@@ -68,11 +72,12 @@ internal static class MongoAuditLog
                 EntityId = entry.EntityId,
                 Action = entry.Action,
                 At = entry.At.UtcDateTime,
+                Actor = entry.Actor,
                 Details = new Dictionary<string, string>(entry.Details),
             };
         }
 
         public AuditEntry ToEntry() =>
-            new(EntityType, EntityId, Action, new DateTimeOffset(DateTime.SpecifyKind(At, DateTimeKind.Utc)), Details);
+            new(EntityType, EntityId, Action, new DateTimeOffset(DateTime.SpecifyKind(At, DateTimeKind.Utc)), Details, Actor);
     }
 }

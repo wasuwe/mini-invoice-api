@@ -1,4 +1,5 @@
 using MiniInvoice.Api.Extensions;
+using MiniInvoice.Api.Security;
 using MiniInvoice.Api.Seeding;
 using MiniInvoice.Application;
 using MiniInvoice.Infrastructure;
@@ -30,6 +31,18 @@ try
     builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(options =>
+    {
+        options.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
+        {
+            Type = Microsoft.OpenApi.SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "Sign in with POST /api/v1/auth/login (or /demo-login in the demo) and paste the accessToken.",
+        });
+        options.AddSecurityRequirement(document => new Microsoft.OpenApi.OpenApiSecurityRequirement
+        {
+            [new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Bearer", document)] = [],
+        });
         options.SwaggerDoc("v1", new()
         {
             Title = "Mini Invoice API",
@@ -37,12 +50,14 @@ try
             Description = builder.Configuration.GetValue<bool>("DemoMode:Enabled")
                 ? "Demo mode: sample data shared by every visitor. Do not enter real data."
                 : null,
-        }));
+        });
+    });
 
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
     builder.Services.AddAppHealthChecks(builder.Configuration);
     builder.Services.AddAppRateLimiting(builder.Configuration);
+    builder.Services.AddAppAuthentication(builder.Configuration);
     builder.Services.AddScoped<SampleDataSeeder>();
 
     var app = builder.Build();
@@ -86,6 +101,9 @@ try
     // Demo UI (wwwroot/index.html) at "/".
     app.UseDefaultFiles();
     app.UseStaticFiles();
+
+    app.UseAuthentication();
+    app.UseAuthorization();
 
     app.MapControllers();
     app.MapAppHealthChecks();

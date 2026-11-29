@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using MiniInvoice.Application.Auth;
 using MiniInvoice.Application.CreditNotes;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
@@ -23,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<PaymentService>();
         services.AddScoped<CreditNoteService>();
         services.AddScoped<SalesTaxReportService>();
+        services.AddScoped<AuthService>();
 
         return services;
     }

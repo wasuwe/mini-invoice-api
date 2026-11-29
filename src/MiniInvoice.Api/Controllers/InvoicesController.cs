@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniInvoice.Api.Security;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Invoices;
 
 namespace MiniInvoice.Api.Controllers;
 
 [ApiController]
+[Authorize(Policies.Read)]
 [Route("api/v1/invoices")]
 [Produces("application/json")]
 public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
@@ -23,6 +26,7 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
         invoices.GetAsync(id, ct);
 
     /// <summary>Creates a draft. Customer details and product prices are copied onto the invoice; totals are calculated.</summary>
+    [Authorize(Policies.EditDrafts)]
     [HttpPost]
     [ProducesResponseType<InvoiceResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -33,6 +37,7 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
     }
 
     /// <summary>Replaces a draft completely (header and all lines).</summary>
+    [Authorize(Policies.EditDrafts)]
     [HttpPut("{id:guid}")]
     [ProducesResponseType<InvoiceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -45,6 +50,7 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
     /// Issues a draft: assigns the next document number for the month (e.g. INV-202611-0001)
     /// and locks the invoice against edits. Returns 409 if it is not a draft.
     /// </summary>
+    [Authorize(Policies.Accounting)]
     [HttpPost("{id:guid}/issue")]
     [ProducesResponseType<InvoiceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -54,6 +60,7 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
         invoices.IssueAsync(id, ct);
 
     /// <summary>Voids an issued invoice that has no payments. The document number is kept, not reused.</summary>
+    [Authorize(Policies.Accounting)]
     [HttpPost("{id:guid}/void")]
     [ProducesResponseType<InvoiceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -86,6 +93,7 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
     public Task<PagedResult<AuditEntryResponse>> Audit(Guid id, [FromQuery] PageQuery query, CancellationToken ct) =>
         invoices.AuditTrailAsync(id, query, ct);
 
+    [Authorize(Policies.EditDrafts)]
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

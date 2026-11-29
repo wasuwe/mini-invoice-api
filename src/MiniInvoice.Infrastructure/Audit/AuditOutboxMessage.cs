@@ -21,6 +21,9 @@ public sealed class AuditOutboxMessage
 
     public DateTimeOffset At { get; set; }
 
+    /// <summary>Who did it (display name), or "system".</summary>
+    public string Actor { get; set; } = "system";
+
     /// <summary>Details as a JSON object of strings.</summary>
     public string Details { get; set; } = "{}";
 
@@ -38,11 +41,12 @@ public sealed class AuditOutboxMessage
         EntityId = entry.EntityId,
         Action = entry.Action,
         At = entry.At,
+        Actor = entry.Actor ?? "system",
         Details = JsonSerializer.Serialize(entry.Details),
     };
 
     public AuditEntry ToEntry() =>
-        new(EntityType, EntityId, Action, At, JsonSerializer.Deserialize<Dictionary<string, string>>(Details) ?? []);
+        new(EntityType, EntityId, Action, At, JsonSerializer.Deserialize<Dictionary<string, string>>(Details) ?? [], Actor);
 }
 
 internal sealed class AuditOutboxMessageConfiguration : IEntityTypeConfiguration<AuditOutboxMessage>
@@ -55,6 +59,7 @@ internal sealed class AuditOutboxMessageConfiguration : IEntityTypeConfiguration
         builder.Property(m => m.EntityType).HasMaxLength(50).IsUnicode(false).IsRequired();
         builder.Property(m => m.EntityId).HasMaxLength(64).IsUnicode(false).IsRequired();
         builder.Property(m => m.Action).HasMaxLength(50).IsUnicode(false).IsRequired();
+        builder.Property(m => m.Actor).HasMaxLength(100).IsRequired();
         builder.Property(m => m.Details).IsRequired();
         builder.Property(m => m.LastError).HasMaxLength(1000);
 

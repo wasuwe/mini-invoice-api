@@ -15,6 +15,7 @@ internal static class PostgresDemoSettings
         builder.UseSetting("DATABASE_URL", "");
         builder.UseSetting("Swagger:Enabled", "true");
         builder.UseSetting("RateLimiting:Enabled", "false");
+        builder.UseTestSigningKey();
     }
 
     public static PostgreSqlContainer NewContainer() => new PostgreSqlBuilder("postgres:17-alpine").Build();
@@ -30,6 +31,13 @@ public sealed class PostgresDemoFactory : WebApplicationFactory<Program>, IAsync
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         PostgresDemoSettings.Apply(builder, _postgres.GetConnectionString());
 
+    /// <summary>Every client signs in as Admin; tests about roles switch with SignInAs/Anonymous.</summary>
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.SignInAs(Services);
+    }
+
     async Task IAsyncLifetime.DisposeAsync()
     {
         await base.DisposeAsync();
@@ -42,6 +50,13 @@ public sealed class PostgresDemoHost(string connectionString) : WebApplicationFa
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder) =>
         PostgresDemoSettings.Apply(builder, connectionString);
+
+    /// <summary>Every client signs in as Admin; tests about roles switch with SignInAs/Anonymous.</summary>
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.SignInAs(Services);
+    }
 }
 
 /// <summary>A Postgres container shared by the hosts in one test class.</summary>

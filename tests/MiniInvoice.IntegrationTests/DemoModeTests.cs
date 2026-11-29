@@ -29,6 +29,7 @@ public class DemoApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("DATABASE_URL", "");
         builder.UseSetting("ConnectionStrings:Postgres", "");
         builder.UseSetting("Swagger:Enabled", "true");
+        builder.UseTestSigningKey();
 
         // These tests create many records quickly; RateLimitTests covers the limiter.
         builder.UseSetting("RateLimiting:Enabled", "false");
@@ -37,6 +38,13 @@ public class DemoApiFactory : WebApplicationFactory<Program>
 
     protected virtual void ConfigureMore(IWebHostBuilder builder)
     {
+    }
+
+    /// <summary>Every client signs in as Admin; tests about roles switch with SignInAs/Anonymous.</summary>
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.SignInAs(Services);
     }
 
     protected override void Dispose(bool disposing)

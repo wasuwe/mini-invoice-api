@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniInvoice.Api.Security;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Customers;
 
 namespace MiniInvoice.Api.Controllers;
 
 [ApiController]
+[Authorize(Policies.Read)]
 [Route("api/v1/customers")]
 [Produces("application/json")]
 public sealed class CustomersController(CustomerService customers) : ControllerBase
@@ -22,6 +25,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
     public Task<CustomerResponse> GetCustomer(Guid id, CancellationToken ct) =>
         customers.GetAsync(id, ct);
 
+    [Authorize(Policies.ManageCustomers)]
     [HttpPost]
     [ProducesResponseType<CustomerResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -32,6 +36,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         return CreatedAtRoute(nameof(GetCustomer), new { id = created.Id }, created);
     }
 
+    [Authorize(Policies.ManageCustomers)]
     [HttpPut("{id:guid}")]
     [ProducesResponseType<CustomerResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -41,6 +46,7 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
         customers.UpdateAsync(id, request, ct);
 
     /// <summary>Deletes a customer that no invoice uses. Returns 409 once invoices reference it; deactivate it instead.</summary>
+    [Authorize(Policies.ManageCustomers)]
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -52,12 +58,14 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
     }
 
     /// <summary>Hides the customer from new invoices. Existing invoices keep their copied details.</summary>
+    [Authorize(Policies.ManageCustomers)]
     [HttpPost("{id:guid}/deactivate")]
     [ProducesResponseType<CustomerResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public Task<CustomerResponse> Deactivate(Guid id, CancellationToken ct) =>
         customers.SetActiveAsync(id, isActive: false, ct);
 
+    [Authorize(Policies.ManageCustomers)]
     [HttpPost("{id:guid}/activate")]
     [ProducesResponseType<CustomerResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
