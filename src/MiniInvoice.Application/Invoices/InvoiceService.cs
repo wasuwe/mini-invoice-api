@@ -24,10 +24,14 @@ public sealed class InvoiceService(
 {
     private const string Resource = "Invoice";
 
-    public async Task<PagedResult<InvoiceSummaryResponse>> ListAsync(PageQuery query, CancellationToken ct = default)
+    public async Task<PagedResult<InvoiceSummaryResponse>> ListAsync(PageQuery query, CancellationToken ct = default) =>
+        await ListAsync(query, status: null, ct);
+
+    /// <param name="status">Only invoices in this status; all when null.</param>
+    public async Task<PagedResult<InvoiceSummaryResponse>> ListAsync(PageQuery query, InvoiceStatus? status, CancellationToken ct = default)
     {
         await pageValidator.EnsureValidAsync(query, ct);
-        var page = await invoices.ListAsync(query, ct);
+        var page = await invoices.ListAsync(query, status, ct);
         return page.Map(InvoiceSummaryResponse.From);
     }
 

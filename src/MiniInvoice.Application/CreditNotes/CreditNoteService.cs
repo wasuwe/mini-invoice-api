@@ -42,6 +42,8 @@ public interface ICreditNoteRepository
     /// <summary>Credit notes issued on Thai local dates from <paramref name="from"/> to <paramref name="to"/>, inclusive.</summary>
     Task<IReadOnlyList<CreditNote>> ListIssuedBetweenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<CreditNote>> ListForInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken = default);
+
     void Add(CreditNote creditNote);
 }
 

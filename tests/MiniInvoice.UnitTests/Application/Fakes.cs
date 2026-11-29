@@ -1,8 +1,10 @@
 using MiniInvoice.Application.Common;
+using MiniInvoice.Application.CreditNotes;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
+using MiniInvoice.Domain.CreditNotes;
 using MiniInvoice.Domain.Customers;
 using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
@@ -93,14 +95,20 @@ internal sealed class FakeInvoices : IInvoiceRepository
     public Task<Invoice?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.FirstOrDefault(i => i.Id == id));
 
-    public Task<PagedResult<Invoice>> ListAsync(PageQuery query, CancellationToken cancellationToken = default) =>
-        Task.FromResult(FakeCustomers.Paged(Items, query));
+    public Task<PagedResult<Invoice>> ListAsync(PageQuery query, InvoiceStatus? status = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(FakeCustomers.Paged(Items.Where(i => status is null || i.Status == status).ToList(), query));
 
     public Task<bool> AnyForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.Any(i => i.CustomerId == customerId));
 
     public Task<IReadOnlyList<Invoice>> ListIssuedBetweenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Invoice>>(Items.Where(i => i.DocumentNumber != null && i.IssueDate >= from && i.IssueDate <= to).ToList());
+
+    public Task<IReadOnlyList<Invoice>> ListForDashboardAsync(DateOnly issuedFrom, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(Items.Where(i => i.Status is InvoiceStatus.Draft or InvoiceStatus.Issued || i.IssueDate >= issuedFrom).ToList());
+
+    public Task<IReadOnlyList<Invoice>> ListNumberedForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(Items.Where(i => i.CustomerId == customerId && i.DocumentNumber != null).ToList());
 
     public Task<IReadOnlyList<Invoice>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Invoice>>(Items.Where(i => ids.Contains(i.Id)).ToList());
@@ -123,6 +131,9 @@ internal sealed class FakePayments : IPaymentRepository
     public Task<PagedResult<Payment>> ListForInvoiceAsync(Guid invoiceId, PageQuery query, CancellationToken cancellationToken = default) =>
         Task.FromResult(FakeCustomers.Paged(Items.Where(p => p.InvoiceId == invoiceId).ToList(), query));
 
+    public Task<IReadOnlyList<Payment>> ListForInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Payment>>(Items.Where(p => invoiceIds.Contains(p.InvoiceId)).ToList());
+
     public void Add(Payment payment) => Items.Add(payment);
 }
 
@@ -144,4 +155,20 @@ internal sealed class FakeAuditLog : IAuditLog
 
     public Task<PagedResult<AuditEntry>> ListAsync(string entityType, string entityId, PageQuery query, CancellationToken cancellationToken = default) =>
         Task.FromResult(FakeCustomers.Paged(Entries.Where(e => e.EntityType == entityType && e.EntityId == entityId).ToList(), query));
+}
+
+internal sealed class FakeCreditNotes : ICreditNoteRepository
+{
+    public List<CreditNote> Items { get; } = [];
+
+    public Task<PagedResult<CreditNote>> ListForInvoiceAsync(Guid invoiceId, PageQuery query, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new PagedResult<CreditNote>(Items.Where(c => c.InvoiceId == invoiceId).ToList(), 1, 100, Items.Count));
+
+    public Task<IReadOnlyList<CreditNote>> ListIssuedBetweenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CreditNote>>(Items.Where(c => c.IssueDate >= from && c.IssueDate <= to).ToList());
+
+    public Task<IReadOnlyList<CreditNote>> ListForInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CreditNote>>(Items.Where(c => invoiceIds.Contains(c.InvoiceId)).ToList());
+
+    public void Add(CreditNote creditNote) => Items.Add(creditNote);
 }
