@@ -3,6 +3,7 @@ using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Products;
 using MiniInvoice.Domain.Customers;
+using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
 using MiniInvoice.Domain.Products;
 
@@ -16,6 +17,28 @@ internal sealed class FakeUnitOfWork : IUnitOfWork
     {
         Saves++;
         return Task.CompletedTask;
+    }
+
+    public int Transactions { get; private set; }
+
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
+    {
+        Transactions++;
+        await work(cancellationToken);
+    }
+}
+
+/// <summary>Hands out INV-{period}-0001, -0002, ... like the real sequence, without a database.</summary>
+internal sealed class FakeDocumentNumbers : IDocumentNumberGenerator
+{
+    private readonly Dictionary<(DocumentType, string), int> _last = [];
+
+    public Task<string> NextAsync(DocumentType type, DateTimeOffset issuedAt, CancellationToken cancellationToken = default)
+    {
+        var period = DocumentNumbers.PeriodOf(issuedAt);
+        var next = _last.GetValueOrDefault((type, period)) + 1;
+        _last[(type, period)] = next;
+        return Task.FromResult(DocumentNumbers.Format(type, period, next));
     }
 }
 

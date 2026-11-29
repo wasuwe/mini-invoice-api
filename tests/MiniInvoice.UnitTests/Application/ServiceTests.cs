@@ -14,6 +14,7 @@ public class ServiceTests
     private readonly FakeProducts _products = new();
     private readonly FakeInvoices _invoices = new();
     private readonly FakeUnitOfWork _uow = new();
+    private readonly FakeDocumentNumbers _numbers = new();
 
     private CustomerService Customers() =>
         new(_customers, _invoices, _uow, new CustomerRequestValidator(), new PageQueryValidator(), TimeProvider.System);
@@ -22,7 +23,7 @@ public class ServiceTests
         new(_products, _invoices, _uow, new ProductRequestValidator(), new PageQueryValidator(), TimeProvider.System);
 
     private InvoiceService Invoices() =>
-        new(_invoices, _customers, _products, _uow, new InvoiceRequestValidator(), new PageQueryValidator(), TimeProvider.System);
+        new(_invoices, _customers, _products, _uow, _numbers, new InvoiceRequestValidator(), new PageQueryValidator(), TimeProvider.System);
 
     // ---------- customers & products ----------
 
@@ -235,6 +236,52 @@ public class ServiceTests
         await Invoices().DeleteDraftAsync(created.Id);
 
         _invoices.Items.Should().BeEmpty();
+    }
+
+    // ---------- issuing ----------
+
+    [Fact]
+    public async Task Issue_assigns_consecutive_numbers_inside_a_transaction()
+    {
+        var (customerId, _) = await SeedAsync();
+        var first = await Invoices().CreateDraftAsync(Draft(customerId, new InvoiceLineRequest(null, "Fee", "job", 1, 10m)));
+        var second = await Invoices().CreateDraftAsync(Draft(customerId, new InvoiceLineRequest(null, "Fee", "job", 1, 10m)));
+
+        var issued1 = await Invoices().IssueAsync(first.Id);
+        var issued2 = await Invoices().IssueAsync(second.Id);
+
+        issued1.Status.Should().Be(InvoiceStatus.Issued);
+        issued1.DocumentNumber.Should().MatchRegex(@"^INV-\d{6}-0001$");
+        issued2.DocumentNumber.Should().MatchRegex(@"^INV-\d{6}-0002$");
+        issued1.IssueDate.Should().NotBeNull();
+        _uow.Transactions.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Issued_invoice_cannot_be_issued_edited_or_deleted()
+    {
+        var (customerId, _) = await SeedAsync();
+        var request = Draft(customerId, new InvoiceLineRequest(null, "Fee", "job", 1, 10m));
+        var draft = await Invoices().CreateDraftAsync(request);
+        await Invoices().IssueAsync(draft.Id);
+
+        await Invoices().Invoking(s => s.IssueAsync(draft.Id)).Should().ThrowAsync<ConflictException>();
+        await Invoices().Invoking(s => s.UpdateDraftAsync(draft.Id, request)).Should().ThrowAsync<ConflictException>();
+        await Invoices().Invoking(s => s.DeleteDraftAsync(draft.Id)).Should().ThrowAsync<ConflictException>();
+    }
+
+    [Fact]
+    public async Task Draft_with_past_due_date_must_be_fixed_before_issuing()
+    {
+        var (customerId, _) = await SeedAsync();
+        var draft = await Invoices().CreateDraftAsync(
+            Draft(customerId, new InvoiceLineRequest(null, "Fee", "job", 1, 10m)) with { DueDate = new DateOnly(2000, 1, 1) });
+
+        var act = () => Invoices().IssueAsync(draft.Id);
+
+        (await act.Should().ThrowAsync<ValidationException>()).Which.Errors
+            .Should().ContainSingle(e => e.PropertyName == "DueDate");
+        _uow.Transactions.Should().Be(0);
     }
 
     private async Task<(Guid CustomerId, Guid ProductId)> SeedAsync()

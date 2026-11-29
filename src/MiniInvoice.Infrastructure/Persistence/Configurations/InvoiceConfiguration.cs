@@ -37,6 +37,7 @@ internal sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         builder.HasMany(i => i.Lines).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(i => i.Lines).HasField("_lines").UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // Backstop for the sequence: a document number can never be used twice.
         builder.HasIndex(i => i.DocumentNumber).IsUnique().HasFilter("[DocumentNumber] IS NOT NULL");
         builder.HasIndex(i => i.CustomerId);
         builder.HasIndex(i => i.CreatedAt);

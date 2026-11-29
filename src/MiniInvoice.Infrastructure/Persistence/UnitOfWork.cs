@@ -12,6 +12,14 @@ internal sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
     // 547: foreign key or check constraint violation.
     private const int ConstraintViolationError = 547;
 
+    public async Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
+    {
+        // Disposing without Commit rolls back, so an exception anywhere in work undoes everything.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await work(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         try

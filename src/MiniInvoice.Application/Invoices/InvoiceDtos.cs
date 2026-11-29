@@ -52,6 +52,8 @@ public sealed record InvoiceResponse(
     decimal Total,
     decimal WithholdingTaxAmount,
     decimal AmountDue,
+    DateOnly? IssueDate,
+    DateTimeOffset? IssuedAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
@@ -76,6 +78,8 @@ public sealed record InvoiceResponse(
         i.Total,
         i.WithholdingTaxAmount,
         i.AmountDue,
+        i.IssueDate,
+        i.IssuedAt,
         i.CreatedAt,
         i.UpdatedAt);
 }
@@ -89,9 +93,10 @@ public sealed record InvoiceSummaryResponse(
     string CustomerName,
     decimal Total,
     decimal AmountDue,
+    DateOnly? IssueDate,
     DateOnly? DueDate,
     DateTimeOffset CreatedAt)
 {
     public static InvoiceSummaryResponse From(Invoice i) =>
-        new(i.Id, i.Status, i.DocumentNumber, i.CustomerId, i.CustomerName, i.Total, i.AmountDue, i.DueDate, i.CreatedAt);
+        new(i.Id, i.Status, i.DocumentNumber, i.CustomerId, i.CustomerName, i.Total, i.AmountDue, i.IssueDate, i.DueDate, i.CreatedAt);
 }
