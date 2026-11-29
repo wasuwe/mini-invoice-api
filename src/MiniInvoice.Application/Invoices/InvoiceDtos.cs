@@ -1,0 +1,97 @@
+using MiniInvoice.Domain.Invoices;
+
+namespace MiniInvoice.Application.Invoices;
+
+/// <summary>Body for creating or replacing a draft invoice. Totals are always calculated by the server.</summary>
+public sealed record InvoiceRequest(
+    Guid CustomerId,
+    VatMode VatMode,
+    decimal WithholdingTaxRate,
+    DateOnly? DueDate,
+    string? Notes,
+    IReadOnlyList<InvoiceLineRequest> Lines);
+
+/// <summary>
+/// One line. With <c>ProductId</c>, any of description, unit and unit price left empty is copied
+/// from the product. Without it, all three are required.
+/// </summary>
+public sealed record InvoiceLineRequest(
+    Guid? ProductId,
+    string? Description,
+    string? Unit,
+    decimal Quantity,
+    decimal? UnitPrice,
+    decimal Discount = 0);
+
+public sealed record InvoiceLineResponse(
+    int LineNumber,
+    Guid? ProductId,
+    string Description,
+    string Unit,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal Discount,
+    decimal Amount);
+
+public sealed record InvoiceCustomerResponse(Guid Id, string Name, string TaxId, string BranchCode, string? Address);
+
+public sealed record InvoiceResponse(
+    Guid Id,
+    InvoiceStatus Status,
+    string? DocumentNumber,
+    InvoiceCustomerResponse Customer,
+    VatMode VatMode,
+    decimal VatRate,
+    decimal WithholdingTaxRate,
+    DateOnly? DueDate,
+    string? Notes,
+    IReadOnlyList<InvoiceLineResponse> Lines,
+    decimal Subtotal,
+    decimal VatableAmount,
+    decimal VatAmount,
+    decimal Total,
+    decimal WithholdingTaxAmount,
+    decimal AmountDue,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt)
+{
+    public static InvoiceResponse From(Invoice i) => new(
+        i.Id,
+        i.Status,
+        i.DocumentNumber,
+        new InvoiceCustomerResponse(i.CustomerId, i.CustomerName, i.CustomerTaxId, i.CustomerBranchCode, i.CustomerAddress),
+        i.VatMode,
+        i.VatRate,
+        i.WithholdingTaxRate,
+        i.DueDate,
+        i.Notes,
+        i.Lines
+            .OrderBy(l => l.LineNumber)
+            .Select(l => new InvoiceLineResponse(
+                l.LineNumber, l.ProductId, l.Description, l.Unit, l.Quantity, l.UnitPrice, l.Discount, l.Amount))
+            .ToList(),
+        i.Subtotal,
+        i.VatableAmount,
+        i.VatAmount,
+        i.Total,
+        i.WithholdingTaxAmount,
+        i.AmountDue,
+        i.CreatedAt,
+        i.UpdatedAt);
+}
+
+/// <summary>Row in the invoice list; lines are left out.</summary>
+public sealed record InvoiceSummaryResponse(
+    Guid Id,
+    InvoiceStatus Status,
+    string? DocumentNumber,
+    Guid CustomerId,
+    string CustomerName,
+    decimal Total,
+    decimal AmountDue,
+    DateOnly? DueDate,
+    DateTimeOffset CreatedAt)
+{
+    public static InvoiceSummaryResponse From(Invoice i) =>
+        new(i.Id, i.Status, i.DocumentNumber, i.CustomerId, i.CustomerName, i.Total, i.AmountDue, i.DueDate, i.CreatedAt);
+}

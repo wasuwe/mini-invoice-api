@@ -2,8 +2,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using MiniInvoice.Application.Common;
+using MiniInvoice.Application.Customers;
+using MiniInvoice.Application.Invoices;
+using MiniInvoice.Application.Products;
 using MiniInvoice.Infrastructure.Audit;
 using MiniInvoice.Infrastructure.Persistence;
+using MiniInvoice.Infrastructure.Persistence.Repositories;
 using MongoDB.Driver;
 
 namespace MiniInvoice.Infrastructure;
@@ -18,6 +23,11 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options => options.UseSqlServer(
             sqlConnectionString,
             sql => sql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
+
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<ICustomerRepository, CustomerRepository>();
+        services.AddScoped<IProductRepository, ProductRepository>();
+        services.AddScoped<IInvoiceRepository, InvoiceRepository>();
 
         services.AddOptions<MongoOptions>()
             .Bind(configuration.GetSection(MongoOptions.SectionName))
