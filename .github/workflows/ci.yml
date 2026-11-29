@@ -25,14 +25,14 @@ jobs:
       - name: Migrations match the model
         run: |
           dotnet tool restore
-          dotnet ef migrations has-pending-model-changes -p src/MiniInvoice.Infrastructure -s src/MiniInvoice.Api --no-build -c Release
+          dotnet ef migrations has-pending-model-changes -p src/MiniInvoice.Infrastructure -s src/MiniInvoice.Api --no-build --configuration Release
 
       - name: Unit tests
-        run: dotnet test tests/MiniInvoice.UnitTests --no-build -c Release
+        run: dotnet test tests/MiniInvoice.UnitTests --no-build --configuration Release
 
       # Testcontainers uses the Docker engine available on GitHub-hosted Ubuntu runners.
       - name: Integration tests
-        run: dotnet test tests/MiniInvoice.IntegrationTests --no-build -c Release
+        run: dotnet test tests/MiniInvoice.IntegrationTests --no-build --configuration Release
 
   docker-image:
     runs-on: ubuntu-latest
