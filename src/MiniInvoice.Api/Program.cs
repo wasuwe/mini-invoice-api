@@ -60,6 +60,10 @@ try
     builder.Services.AddAppRateLimiting(builder.Configuration);
     builder.Services.AddAppAuthentication(builder.Configuration);
     builder.Services.AddScoped<SampleDataSeeder>();
+    builder.Services.AddScoped<SampleHistorySeeder>();
+
+    // The real clock, which the seeder alone may set back to create past months.
+    builder.Services.AddSingleton<TimeProvider>(new SeedClock(TimeProvider.System));
 
     var app = builder.Build();
 
