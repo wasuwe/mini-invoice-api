@@ -1,310 +1,878 @@
-// Mini Invoice demo UI. Plain JS talking to the same-origin API.
-// All API data is inserted with textContent (never innerHTML): names come from the public.
+// Mini Invoice — enterprise demo UI. Plain JS single-page app over the same-origin API.
+// Security: everything that comes from the API is inserted with textContent (via h()), never
+// innerHTML, because anyone can type names into the public demo.
 "use strict";
 
-const api = "api/v1";
-const money = new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const thaiDate = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" });
-const statusText = { Draft: "ร่าง", Issued: "ออกแล้ว", Paid: "ชำระแล้ว", Void: "ยกเลิก" };
-const methodText = { Cash: "เงินสด", BankTransfer: "โอนเงิน", Cheque: "เช็ค", CreditCard: "บัตรเครดิต" };
-const actionText = {
-  DraftCreated: "สร้างใบร่าง", DraftUpdated: "แก้ไขใบร่าง", DraftDeleted: "ลบใบร่าง",
-  Issued: "ออกใบแจ้งหนี้", Voided: "ยกเลิกใบแจ้งหนี้", PaymentRecorded: "รับชำระเงิน",
-};
+const API = "api/v1";
+const PAGE_SIZE = 20;
 
-let selectedId = null;
-let products = [];
+// ---------------------------------------------------------------- formatting
 
-// ---------- session ----------
-// The access token lives in sessionStorage: it ends with the tab and is never sent to other sites.
-const roleText = { Admin: "ผู้ดูแลระบบ", Accountant: "ฝ่ายบัญชี", Sales: "ฝ่ายขาย", Auditor: "ผู้ตรวจสอบ" };
-const can = {
-  editDrafts: (r) => ["Admin", "Accountant", "Sales"].includes(r),
-  accounting: (r) => ["Admin", "Accountant"].includes(r),
+const moneyFmt = new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const compactFmt = new Intl.NumberFormat("th-TH", { notation: "compact", maximumFractionDigits: 1 });
+const dateFmt = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" });
+const dateTimeFmt = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const monthFmt = new Intl.DateTimeFormat("th-TH", { month: "long", year: "numeric" });
+const monthShortFmt = new Intl.DateTimeFormat("th-TH", { month: "short" });
+
+const money = (v) => moneyFmt.format(v ?? 0);
+const baht = (v) => `฿${money(v)}`;
+// "2026-11-29" is a calendar date: build it in local time so no timezone shifts the day.
+const toDate = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+const fmtDate = (iso) => (iso ? dateFmt.format(toDate(iso)) : "—");
+const fmtDateTime = (iso) => (iso ? dateTimeFmt.format(new Date(iso)) : "—");
+const periodDate = (p) => new Date(Number(p.slice(0, 4)), Number(p.slice(4, 6)) - 1, 1);
+const fmtPeriod = (p) => monthFmt.format(periodDate(p));
+const todayIso = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10); // Thai date
+const taxIdFmt = (t) => (t?.length === 13 ? `${t[0]}-${t.slice(1, 5)}-${t.slice(5, 10)}-${t.slice(10, 12)}-${t[12]}` : t ?? "");
+const branchFmt = (b) => (b === "00000" ? "สำนักงานใหญ่" : `สาขา ${b}`);
+
+const STATUS = { Draft: "ร่าง", Issued: "รอชำระ", Paid: "ชำระแล้ว", Void: "ยกเลิก" };
+const ROLE = { Admin: "ผู้ดูแลระบบ", Accountant: "ฝ่ายบัญชี", Sales: "ฝ่ายขาย", Auditor: "ผู้ตรวจสอบ" };
+const METHOD = { BankTransfer: "โอนเงิน", Cash: "เงินสด", Cheque: "เช็ค", CreditCard: "บัตรเครดิต" };
+const ACTION = {
+  DraftCreated: "สร้างใบร่าง", DraftUpdated: "แก้ไขใบร่าง", DraftDeleted: "ลบใบร่าง", Issued: "ออกใบแจ้งหนี้",
+  Voided: "ยกเลิกใบแจ้งหนี้", PaymentRecorded: "รับชำระเงิน", CreditNoteIssued: "ออกใบลดหนี้",
 };
+const VAT_MODE = { Exclusive: "ราคายังไม่รวม VAT", Inclusive: "ราคารวม VAT แล้ว" };
+
+// ---------------------------------------------------------------- session & permissions
+
 let session = JSON.parse(sessionStorage.getItem("mi-session") || "null");
 const role = () => session?.user?.role;
+const can = {
+  editDrafts: () => ["Admin", "Accountant", "Sales"].includes(role()),
+  manageCustomers: () => ["Admin", "Accountant", "Sales"].includes(role()),
+  manageProducts: () => role() === "Admin",
+  accounting: () => ["Admin", "Accountant"].includes(role()),
+  reports: () => ["Admin", "Accountant", "Auditor"].includes(role()),
+  admin: () => role() === "Admin",
+};
 
-// ---------- helpers ----------
+// ---------------------------------------------------------------- DOM helpers
 
-function el(tag, props = {}, ...children) {
+/** Creates an element. Strings become text nodes; arrays are flattened; null/false are skipped. */
+function h(tag, props = {}, ...children) {
   const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value === undefined || value === null || value === false) continue;
     if (key === "class") node.className = value;
     else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else if (value !== undefined && value !== null && value !== false) node.setAttribute(key, value === true ? "" : value);
+    else if (key in node && typeof value !== "string") node[key] = value;
+    else node.setAttribute(key, value === true ? "" : value);
   }
-  for (const child of children.flat()) {
+  append(node, children);
+  return node;
+}
+
+function append(node, children) {
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     node.append(child instanceof Node ? child : document.createTextNode(String(child)));
   }
   return node;
 }
 
-async function request(path, options = {}) {
-  const response = await fetch(`${api}/${path}`, {
-    ...options,
+const SVG_NS = "http://www.w3.org/2000/svg";
+function s(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) node.setAttribute(k, v);
+  for (const c of children.flat()) if (c) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+
+const ICONS = {
+  dashboard: "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z",
+  invoice: "M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h8M9 9h3",
+  customers: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
+  products: "M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8",
+  report: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  users: "M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z",
+};
+const icon = (name) => s("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, s("path", { d: ICONS[name] }));
+
+const pill = (status, text) => h("span", { class: `pill pill-${status}` }, text ?? STATUS[status] ?? status);
+const isOverdue = (inv) => inv.status === "Issued" && inv.dueDate && inv.dueDate < todayIso() && inv.balance > 0;
+const statusPills = (inv) => [pill(inv.status), isOverdue(inv) ? [" ", pill("Overdue", "เกินกำหนด")] : null];
+
+function toast(message, kind = "ok") {
+  const node = h("div", { class: `toast ${kind === "error" ? "toast-error" : ""}`, role: kind === "error" ? "alert" : "status" }, message);
+  document.getElementById("toasts").append(node);
+  setTimeout(() => node.remove(), kind === "error" ? 6000 : 3500);
+}
+
+const tooltipEl = () => document.getElementById("tooltip");
+function showTip(event, text) {
+  const tip = tooltipEl();
+  tip.textContent = text;
+  tip.hidden = false;
+  tip.style.left = `${event.clientX + 12}px`;
+  tip.style.top = `${event.clientY - 36}px`;
+}
+const hideTip = () => { tooltipEl().hidden = true; };
+
+// ---------------------------------------------------------------- API
+
+class ApiError extends Error {}
+
+async function api(path, { method = "GET", body, headers = {}, raw = false } = {}) {
+  const response = await fetch(`${API}/${path}`, {
+    method,
     headers: {
-      "Content-Type": "application/json",
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(session ? { Authorization: `Bearer ${session.accessToken}` } : {}),
-      ...(options.headers || {}),
+      ...headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (response.status === 401 && !path.startsWith("auth/")) {
+    signOut("เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง");
+    throw new ApiError("ต้องเข้าสู่ระบบ");
+  }
+
+  if (!response.ok) {
+    const problem = await response.json().catch(() => null);
+    if (response.status === 403) throw new ApiError(`บทบาท${ROLE[role()] ?? ""}ไม่มีสิทธิ์ทำรายการนี้`);
+    if (response.status === 429) throw new ApiError("มีการเรียกใช้งานถี่เกินไป กรุณารอสักครู่");
+    const fieldErrors = problem?.errors ? Object.values(problem.errors).flat().join(" ") : "";
+    throw new ApiError(fieldErrors || problem?.detail || problem?.title || `เกิดข้อผิดพลาด (HTTP ${response.status})`);
+  }
+
+  if (raw) return response;
+  return response.status === 204 ? null : response.json();
+}
+
+/** Downloads a file from an authenticated endpoint (the browser cannot add the bearer token to a link). */
+async function download(path, fallbackName) {
+  const response = await api(path, { raw: true });
+  const name = /filename="?([^";]+)"?/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await response.blob());
+  const a = h("a", { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+async function openPdf(invoiceId, name) {
+  try {
+    const response = await api(`invoices/${invoiceId}/pdf`, { raw: true });
+    const url = URL.createObjectURL(await response.blob());
+    const win = window.open(url, "_blank");
+    if (!win) await download(`invoices/${invoiceId}/pdf`, name); // pop-up blocked: download instead
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+// ---------------------------------------------------------------- modal forms
+
+/**
+ * Opens a form dialog. `submit(values)` runs on save; throwing shows the message in the dialog.
+ * Returns when the dialog closes.
+ */
+function openForm({ title, body, submitText = "บันทึก", danger = false, submit }) {
+  const modal = document.getElementById("modal");
+  const error = h("p", { class: "form-error", role: "alert" });
+  const save = h("button", { type: "submit", class: `btn ${danger ? "btn-danger" : "btn-primary"}` }, submitText);
+  const form = h("form", { novalidate: false },
+    h("div", { class: "dialog-head" }, h("h3", {}, title),
+      h("button", { type: "button", class: "btn btn-ghost btn-sm", "aria-label": "ปิด", onclick: () => modal.close() }, "✕")),
+    h("div", { class: "dialog-body" }, body, error),
+    h("div", { class: "dialog-foot" },
+      h("button", { type: "button", class: "btn", onclick: () => modal.close() }, "ยกเลิก"), save));
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    error.textContent = "";
+    try {
+      await submit(form);
+      modal.close();
+    } catch (e) {
+      error.textContent = e.message;
+    } finally {
+      save.disabled = false;
+    }
+  });
+
+  modal.replaceChildren(form);
+  modal.showModal();
+  form.querySelector("input, select, textarea")?.focus();
+  return new Promise((resolve) => modal.addEventListener("close", resolve, { once: true }));
+}
+
+const field = (label, control, hint) => h("label", { class: "field" }, label, control, hint ? h("span", { class: "small muted" }, hint) : null);
+const input = (props) => h("input", { class: "input", ...props });
+const select = (props, options) => h("select", { class: "input", ...props },
+  options.map(([value, text]) => h("option", { value, selected: String(value) === String(props.value ?? "") ? true : null }, text)));
+
+// ---------------------------------------------------------------- layout
+
+const NAV = [
+  { group: "ภาพรวม" },
+  { route: "#/dashboard", label: "แดชบอร์ด", icon: "dashboard" },
+  { group: "การขาย" },
+  { route: "#/invoices", label: "ใบแจ้งหนี้", icon: "invoice" },
+  { route: "#/customers", label: "ลูกค้า", icon: "customers" },
+  { route: "#/products", label: "สินค้าและบริการ", icon: "products" },
+  { group: "บัญชี", when: () => can.reports() },
+  { route: "#/reports/sales-tax", label: "รายงานภาษีขาย", icon: "report", when: () => can.reports() },
+  { group: "ระบบ", when: () => can.admin() },
+  { route: "#/users", label: "ผู้ใช้งาน", icon: "users", when: () => can.admin() },
+];
+
+function renderNav(current) {
+  document.getElementById("nav").replaceChildren(...NAV.filter((i) => !i.when || i.when()).map((item) =>
+    item.group
+      ? h("div", { class: "nav-label" }, item.group)
+      : h("a", { href: item.route, "aria-current": current.startsWith(item.route) ? "page" : null }, icon(item.icon), item.label)));
+}
+
+function setCrumbs(...items) {
+  const nodes = [];
+  items.forEach(([text, href], i) => {
+    if (i) nodes.push(h("span", { "aria-hidden": "true" }, "/"));
+    nodes.push(href ? h("a", { href }, text) : h("span", {}, text));
+  });
+  document.getElementById("crumbs").replaceChildren(...nodes);
+}
+
+const pageHead = (title, sub, ...actions) =>
+  h("div", { class: "page-head" },
+    h("div", {}, h("h1", { class: "page-title" }, title), sub ? h("p", { class: "page-sub" }, sub) : null),
+    h("div", { class: "actions" }, actions));
+
+const card = (title, right, ...body) =>
+  h("section", { class: "card" },
+    title ? h("div", { class: "card-head" }, h("h2", { class: "card-title" }, title), right ?? null) : null,
+    body);
+
+function pager(page, onPage) {
+  const from = page.totalCount === 0 ? 0 : (page.page - 1) * page.pageSize + 1;
+  const to = Math.min(page.page * page.pageSize, page.totalCount);
+  return h("div", { class: "pager" },
+    h("span", {}, `แสดง ${from}–${to} จาก ${page.totalCount} รายการ`),
+    h("div", { class: "actions" },
+      h("button", { type: "button", class: "btn btn-sm", disabled: page.page <= 1 ? true : null, onclick: () => onPage(page.page - 1) }, "‹ ก่อนหน้า"),
+      h("button", { type: "button", class: "btn btn-sm", disabled: page.page >= page.totalPages ? true : null, onclick: () => onPage(page.page + 1) }, "ถัดไป ›")));
+}
+
+/** A table whose rows open a link (mouse or keyboard). */
+function table(columns, rows, { onRow, empty = "ไม่พบข้อมูล" } = {}) {
+  if (!rows.length) return h("div", { class: "empty" }, empty);
+  return h("div", { class: "table-wrap" }, h("table", {},
+    h("thead", {}, h("tr", {}, columns.map((c) => h("th", { class: c.num ? "num" : null }, c.title)))),
+    h("tbody", {}, rows.map((row) => h("tr", onRow ? {
+      class: "clickable", tabindex: "0",
+      onclick: () => onRow(row),
+      onkeydown: (e) => { if (e.key === "Enter") onRow(row); },
+    } : {}, columns.map((c) => h("td", { class: c.num ? "num" : c.nowrap ? "nowrap" : null }, c.cell(row))))))));
+}
+
+// ---------------------------------------------------------------- router
+
+const view = () => document.getElementById("view");
+let renderToken = 0;
+
+const ROUTES = [
+  [/^#\/dashboard$/, viewDashboard],
+  [/^#\/invoices$/, viewInvoices],
+  [/^#\/invoices\/([0-9a-f-]{36})$/, viewInvoice],
+  [/^#\/customers$/, viewCustomers],
+  [/^#\/customers\/([0-9a-f-]{36})$/, viewCustomer],
+  [/^#\/products$/, viewProducts],
+  [/^#\/reports\/sales-tax$/, viewSalesTax],
+  [/^#\/users$/, viewUsers],
+];
+
+async function route() {
+  if (!session) return;
+  const hash = location.hash || "#/dashboard";
+  const match = ROUTES.map(([re, fn]) => [re.exec(hash), fn]).find(([m]) => m);
+  if (!match) { location.hash = "#/dashboard"; return; }
+
+  document.getElementById("app").classList.remove("nav-open");
+  renderNav(hash);
+  const token = ++renderToken;
+  view().replaceChildren(h("div", { class: "loading" }, "กำลังโหลด…"));
+  try {
+    const content = await match[1](...match[0].slice(1));
+    if (token === renderToken) {
+      view().replaceChildren(content);
+      view().focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  } catch (e) {
+    if (token === renderToken) view().replaceChildren(h("div", { class: "banner banner-bad" }, e.message));
+  }
+}
+
+const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
+
+// ---------------------------------------------------------------- dashboard
+
+async function viewDashboard() {
+  setCrumbs(["แดชบอร์ด"]);
+  const [d, recent] = await Promise.all([api("dashboard"), api("invoices?pageSize=6")]);
+
+  const change = d.salesLastMonth.amount > 0
+    ? ((d.salesThisMonth.amount - d.salesLastMonth.amount) / d.salesLastMonth.amount) * 100 : null;
+  const delta = change === null ? h("span", {}, "ไม่มีข้อมูลเดือนก่อน")
+    : h("span", { class: change >= 0 ? "delta-up" : "delta-down" }, `${change >= 0 ? "▲" : "▼"} ${Math.abs(change).toFixed(1)}%`, h("span", { class: "muted" }, " เทียบเดือนก่อน"));
+
+  const kpi = (label, value, foot) => h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, label), h("div", { class: "kpi-value" }, value), h("div", { class: "kpi-foot" }, foot));
+
+  return h("div", {},
+    pageHead("ภาพรวม", `ข้อมูล ณ วันที่ ${fmtDate(d.asOf)}`,
+      can.editDrafts() ? h("button", { type: "button", class: "btn btn-primary", onclick: () => draftForm() }, "+ สร้างใบแจ้งหนี้") : null),
+    h("div", { class: "kpis" },
+      kpi(`ยอดขาย ${fmtPeriod(d.period)}`, baht(d.salesThisMonth.amount), [`${d.salesThisMonth.count} ใบ · `, delta]),
+      kpi("ลูกหนี้คงค้าง", baht(d.outstanding.amount), `${d.outstanding.count} ใบรอชำระ`),
+      kpi("เกินกำหนดชำระ", baht(d.overdue.amount), d.overdue.count ? h("span", { class: "delta-down" }, `${d.overdue.count} ใบเกินกำหนด`) : "ไม่มีใบเกินกำหนด"),
+      kpi("ใบร่างรอดำเนินการ", `${d.drafts}`, "ยังไม่ออกเลขที่เอกสาร")),
+    h("div", { class: "dash-grid" },
+      card("ยอดขาย 6 เดือนล่าสุด", h("span", { class: "small muted" }, "รวม VAT ไม่รวมใบที่ยกเลิก"), h("div", { class: "card-body" }, salesChart(d.monthlySales))),
+      card("อายุลูกหนี้", h("span", { class: "small muted" }, "นับจากวันครบกำหนด"), h("div", { class: "card-body" }, agingList(d.aging)))),
+    h("div", { class: "dash-grid" },
+      card("ใบแจ้งหนี้ล่าสุด", h("a", { href: "#/invoices", class: "small" }, "ดูทั้งหมด →"), invoiceTable(recent.items, compactInvoiceColumns)),
+      card("ลูกค้าที่มียอดค้างสูงสุด", null, table([
+        { title: "ลูกค้า", cell: (c) => [c.customerName, h("span", { class: "sub" }, `${c.openInvoices} ใบรอชำระ`)] },
+        { title: "คงค้าง", num: true, cell: (c) => money(c.balance) },
+      ], d.topBalances, { onRow: (c) => go(`#/customers/${c.customerId}`), empty: "ไม่มียอดค้างชำระ" }))));
+}
+
+/** Single-series bar chart (SVG): rounded data-ends on the baseline, hover tooltip, last bar labeled. */
+function salesChart(months) {
+  const W = 640, H = 240, left = 48, right = 8, top = 22, bottom = 28;
+  const max = Math.max(...months.map((m) => m.total), 1);
+  const nice = niceMax(max);
+  const plotW = W - left - right, plotH = H - top - bottom;
+  const slot = plotW / months.length, barW = Math.min(44, slot * 0.5);
+  const y = (v) => top + plotH - (v / nice) * plotH;
+
+  const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "กราฟยอดขาย 6 เดือนล่าสุด" });
+  for (let i = 0; i <= 4; i++) {
+    const v = (nice / 4) * i, yy = y(v);
+    svg.append(s("line", { class: i === 0 ? "baseline" : "gridline", x1: left, x2: W - right, y1: yy, y2: yy }));
+    svg.append(s("text", { class: "tick", x: left - 8, y: yy + 4, "text-anchor": "end" }, compactFmt.format(v)));
+  }
+  months.forEach((m, i) => {
+    const cx = left + slot * i + slot / 2, x = cx - barW / 2, h0 = top + plotH, yTop = y(m.total);
+    const r = Math.min(4, (h0 - yTop) / 2);
+    const bar = s("path", { class: "bar", d: m.total > 0 ? `M${x},${h0} V${yTop + r} Q${x},${yTop} ${x + r},${yTop} H${x + barW - r} Q${x + barW},${yTop} ${x + barW},${yTop + r} V${h0} Z` : "" });
+    const label = `${fmtPeriod(m.period)} · ${baht(m.total)} · ${m.count} ใบ`;
+    const hit = s("rect", { class: "hit", x: left + slot * i, y: top, width: slot, height: plotH, tabindex: "0", "aria-label": label });
+    hit.addEventListener("mousemove", (e) => { bar.classList.add("active"); showTip(e, label); });
+    hit.addEventListener("mouseleave", () => { bar.classList.remove("active"); hideTip(); });
+    svg.append(bar, hit, s("text", { class: "tick", x: cx, y: H - 8, "text-anchor": "middle" }, monthShortFmt.format(periodDate(m.period))));
+    if (i === months.length - 1 && m.total > 0) svg.append(s("text", { class: "value", x: cx, y: yTop - 6, "text-anchor": "middle" }, compactFmt.format(m.total)));
+  });
+  return svg;
+}
+
+function niceMax(v) {
+  const p = 10 ** Math.floor(Math.log10(v));
+  return [1, 2, 2.5, 5, 10].map((m) => m * p).find((n) => n >= v) ?? v;
+}
+
+function agingList(buckets) {
+  const max = Math.max(...buckets.map((b) => b.amount), 1);
+  return h("div", { class: "barlist" }, buckets.map((b) =>
+    h("div", { class: `barlist-row ${b.key !== "current" ? "overdue" : ""}`, title: `${b.label}: ${baht(b.amount)} (${b.count} ใบ)` },
+      h("span", {}, b.label),
+      h("div", { class: "barlist-track" }, h("div", { class: "barlist-fill", style: `width:${b.amount ? Math.max(2, (b.amount / max) * 100) : 0}%` })),
+      h("span", { class: "num" }, money(b.amount), h("span", { class: "sub" }, `${b.count} ใบ`)))));
+}
+
+// ---------------------------------------------------------------- invoices
+
+const invoiceColumns = [
+  { title: "เลขที่", cell: (i) => i.documentNumber ? h("span", { class: "doc-no" }, i.documentNumber) : h("span", { class: "muted" }, "ใบร่าง") },
+  { title: "ลูกค้า", cell: (i) => i.customerName },
+  { title: "วันที่ออก", nowrap: true, cell: (i) => fmtDate(i.issueDate) },
+  { title: "ครบกำหนด", nowrap: true, cell: (i) => fmtDate(i.dueDate) },
+  { title: "สถานะ", cell: statusPills },
+  { title: "ยอดรวม", num: true, cell: (i) => money(i.total) },
+  { title: "คงค้าง", num: true, cell: (i) => (i.status === "Issued" ? money(i.balance) : "—") },
+];
+const invoiceTable = (items, columns = invoiceColumns) => table(columns, items, { onRow: (i) => go(`#/invoices/${i.id}`), empty: "ยังไม่มีใบแจ้งหนี้" });
+// Narrow cards (dashboard) show the essentials only.
+const compactInvoiceColumns = [
+  { title: "เลขที่", cell: (i) => [i.documentNumber ? h("span", { class: "doc-no" }, i.documentNumber) : h("span", { class: "muted" }, "ใบร่าง"), h("span", { class: "sub" }, fmtDate(i.issueDate ?? i.createdAt?.slice(0, 10)))] },
+  { title: "ลูกค้า", cell: (i) => i.customerName },
+  { title: "สถานะ", cell: statusPills },
+  { title: "ยอดรวม", num: true, cell: (i) => money(i.total) },
+];
+
+const invoiceFilter = { status: "", search: "", page: 1 };
+
+async function viewInvoices() {
+  setCrumbs(["ใบแจ้งหนี้"]);
+  const holder = h("div");
+  const search = input({ type: "search", placeholder: "ค้นหาชื่อลูกค้าหรือเลขที่เอกสาร", value: invoiceFilter.search, "aria-label": "ค้นหา" });
+  const tabs = [["", "ทั้งหมด"], ["Draft", "ร่าง"], ["Issued", "รอชำระ"], ["Paid", "ชำระแล้ว"], ["Void", "ยกเลิก"]];
+
+  async function load() {
+    const q = new URLSearchParams({ page: invoiceFilter.page, pageSize: PAGE_SIZE });
+    if (invoiceFilter.status) q.set("status", invoiceFilter.status);
+    if (invoiceFilter.search) q.set("search", invoiceFilter.search);
+    const page = await api(`invoices?${q}`);
+    holder.replaceChildren(invoiceTable(page.items), pager(page, (p) => { invoiceFilter.page = p; load(); }));
+  }
+
+  let timer;
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { invoiceFilter.search = search.value.trim(); invoiceFilter.page = 1; load(); }, 250); });
+  const tabBar = h("div", { class: "tabs", role: "tablist" }, tabs.map(([value, text]) => h("button", {
+    type: "button", class: "tab", role: "tab", "aria-selected": String(invoiceFilter.status === value),
+    onclick: (e) => {
+      invoiceFilter.status = value; invoiceFilter.page = 1;
+      tabBar.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", String(t === e.currentTarget)));
+      load();
+    },
+  }, text)));
+
+  await load();
+  return h("div", {},
+    pageHead("ใบแจ้งหนี้ / ใบกำกับภาษี", "ออกเลขที่เอกสารเมื่อออกใบ ใบร่างแก้ไขได้จนกว่าจะออก",
+      can.editDrafts() ? h("button", { type: "button", class: "btn btn-primary", onclick: () => draftForm() }, "+ สร้างใบแจ้งหนี้") : null),
+    card(null, null, h("div", { class: "toolbar" }, tabBar, h("div", { class: "spacer" }), search), holder));
+}
+
+async function viewInvoice(id) {
+  const [inv, audit, payments, credits] = await Promise.all([
+    api(`invoices/${id}`), api(`invoices/${id}/audit?pageSize=100`), api(`invoices/${id}/payments?pageSize=100`), api(`invoices/${id}/credit-notes?pageSize=100`),
+  ]);
+  const title = inv.documentNumber ?? "ใบร่าง";
+  setCrumbs(["ใบแจ้งหนี้", "#/invoices"], [title]);
+
+  const actions = [h("button", { type: "button", class: "btn", onclick: () => openPdf(inv.id, `${title}.pdf`) }, "ดาวน์โหลด PDF")];
+  if (inv.status === "Draft" && can.editDrafts()) {
+    actions.push(
+      h("button", { type: "button", class: "btn btn-danger", onclick: () => deleteDraft(inv) }, "ลบใบร่าง"),
+      h("button", { type: "button", class: "btn", onclick: () => draftForm(inv) }, "แก้ไข"));
+  }
+  if (inv.status === "Draft" && can.accounting()) {
+    actions.push(h("button", { type: "button", class: "btn btn-primary", onclick: () => issue(inv) }, "ออกใบแจ้งหนี้"));
+  }
+  if (["Issued", "Paid"].includes(inv.status) && can.accounting()) {
+    if (inv.status === "Issued" && inv.amountPaid === 0 && inv.creditedAmount === 0) {
+      actions.push(h("button", { type: "button", class: "btn btn-danger", onclick: () => voidForm(inv) }, "ยกเลิกใบ"));
+    }
+    if (inv.creditedAmount < inv.total) actions.push(h("button", { type: "button", class: "btn", onclick: () => creditForm(inv) }, "ออกใบลดหนี้"));
+    if (inv.status === "Issued") actions.push(h("button", { type: "button", class: "btn btn-primary", onclick: () => paymentForm(inv) }, "รับชำระเงิน"));
+  }
+
+  const c = inv.customer;
+  const doc = h("article", { class: "card doc" },
+    h("div", { class: "doc-top" },
+      h("div", {}, h("div", { class: "doc-title" }, "ใบแจ้งหนี้ / ใบกำกับภาษี"), h("div", { class: "muted small" }, VAT_MODE[inv.vatMode])),
+      h("dl", { class: "meta" },
+        h("dt", {}, "เลขที่"), h("dd", {}, inv.documentNumber ?? "— ยังไม่ออก —"),
+        h("dt", {}, "วันที่"), h("dd", {}, fmtDate(inv.issueDate)),
+        h("dt", {}, "ครบกำหนด"), h("dd", {}, fmtDate(inv.dueDate)))),
+    h("div", { class: "party" },
+      h("div", {}, h("h4", {}, "ลูกค้า"), h("div", {}, h("a", { href: `#/customers/${c.id}` }, h("strong", {}, c.name))),
+        c.address ? h("div", { class: "muted" }, c.address) : null,
+        h("div", { class: "muted small" }, `เลขประจำตัวผู้เสียภาษี ${taxIdFmt(c.taxId)} · ${branchFmt(c.branchCode)}`)),
+      h("div", {}, h("h4", {}, "เงื่อนไข"),
+        h("div", {}, `VAT ${inv.vatRate}% · ${VAT_MODE[inv.vatMode]}`),
+        h("div", {}, inv.withholdingTaxRate > 0 ? `หักภาษี ณ ที่จ่าย ${inv.withholdingTaxRate}%` : "ไม่มีภาษีหัก ณ ที่จ่าย"),
+        inv.notes ? h("div", { class: "muted" }, `หมายเหตุ: ${inv.notes}`) : null)),
+    table([
+      { title: "#", cell: (l) => l.lineNumber },
+      { title: "รายการ", cell: (l) => l.description },
+      { title: "จำนวน", num: true, cell: (l) => `${l.quantity} ${l.unit}` },
+      { title: "ราคาต่อหน่วย", num: true, cell: (l) => money(l.unitPrice) },
+      { title: "ส่วนลด", num: true, cell: (l) => (l.discount ? money(l.discount) : "—") },
+      { title: "จำนวนเงิน", num: true, cell: (l) => money(l.amount) },
+    ], inv.lines),
+    h("div", { class: "totals" },
+      h("span", {}, "รวมเป็นเงิน"), h("span", { class: "num" }, money(inv.subtotal)),
+      inv.vatMode === "Inclusive" ? [h("span", {}, "มูลค่าก่อนภาษี"), h("span", { class: "num" }, money(inv.vatableAmount))] : null,
+      h("span", {}, `ภาษีมูลค่าเพิ่ม ${inv.vatRate}%`), h("span", { class: "num" }, money(inv.vatAmount)),
+      h("span", { class: "grand" }, "จำนวนเงินรวมทั้งสิ้น"), h("span", { class: "grand num" }, money(inv.total)),
+      inv.withholdingTaxAmount > 0 ? [
+        h("span", {}, `หักภาษี ณ ที่จ่าย ${inv.withholdingTaxRate}%`), h("span", { class: "num" }, `-${money(inv.withholdingTaxAmount)}`),
+        h("span", { class: "grand" }, "ยอดชำระสุทธิ"), h("span", { class: "grand num" }, money(inv.amountDue))] : null),
+    h("div", { class: "words" }, `(${inv.totalInWords})`));
+
+  const side = h("aside", { class: "side" },
+    card("สรุปยอด", null, h("div", { class: "card-body" },
+      h("div", { class: "kv" }, h("span", { class: "muted" }, "ยอดชำระสุทธิ"), h("span", { class: "num" }, money(inv.amountDue))),
+      h("div", { class: "kv" }, h("span", { class: "muted" }, "รับชำระแล้ว"), h("span", { class: "num" }, money(inv.amountPaid))),
+      inv.creditedAmount ? h("div", { class: "kv" }, h("span", { class: "muted" }, "ลดหนี้แล้ว"), h("span", { class: "num" }, money(inv.creditedAmount))) : null,
+      h("div", { class: "kv" }, h("strong", {}, inv.balance < 0 ? "ต้องคืนเงินลูกค้า" : "คงค้าง"), h("strong", { class: "num" }, money(Math.abs(inv.balance)))))),
+    payments.items.length ? card("การรับชำระ", null, table([
+      { title: "ใบเสร็จ", cell: (p) => [h("span", { class: "doc-no" }, p.receiptNumber), h("span", { class: "sub" }, `${fmtDate(p.paidOn)} · ${METHOD[p.method] ?? p.method}`)] },
+      { title: "จำนวน", num: true, cell: (p) => money(p.amount) },
+    ], payments.items)) : null,
+    credits.items.length ? card("ใบลดหนี้", null, table([
+      { title: "เลขที่", cell: (n) => [h("span", { class: "doc-no" }, n.documentNumber), h("span", { class: "sub" }, `${fmtDate(n.issueDate)} · ${n.reason}`)] },
+      { title: "จำนวน", num: true, cell: (n) => money(n.amount) },
+    ], credits.items)) : null,
+    card("ประวัติการดำเนินการ", null, h("div", { class: "card-body" }, h("ul", { class: "timeline" }, audit.items.slice().reverse().map((a) =>
+      h("li", {}, h("div", {}, h("strong", {}, ACTION[a.action] ?? a.action), h("div", { class: "when" }, `${a.actor} · ${fmtDateTime(a.at)}`))))))));
+
+  return h("div", {},
+    pageHead([title, " ", statusPills(inv)], c.name, actions),
+    inv.status === "Void" ? h("div", { class: "banner banner-bad" }, `ยกเลิกเมื่อ ${fmtDateTime(inv.voidedAt)} · เหตุผล: ${inv.voidReason}`) : null,
+    isOverdue(inv) ? h("div", { class: "banner banner-bad" }, `เกินกำหนดชำระตั้งแต่ ${fmtDate(inv.dueDate)} · คงค้าง ${baht(inv.balance)}`) : null,
+    inv.status === "Draft" ? h("div", { class: "banner banner-info" }, "ใบร่างยังไม่ใช่ใบกำกับภาษี เลขที่เอกสารจะถูกกำหนดเมื่อฝ่ายบัญชีออกใบ") : null,
+    h("div", { class: "doc-layout" }, doc, side));
+}
+
+async function issue(inv) {
+  try {
+    const issued = await api(`invoices/${inv.id}/issue`, { method: "POST" });
+    toast(`ออกใบแจ้งหนี้ ${issued.documentNumber} แล้ว`);
+    route();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+async function deleteDraft(inv) {
+  await openForm({
+    title: "ลบใบร่าง", submitText: "ลบใบร่าง", danger: true,
+    body: h("p", {}, `ลบใบร่างของ ${inv.customer.name} ยอด ${baht(inv.total)} ใช่หรือไม่ การลบไม่สามารถย้อนกลับได้`),
+    submit: async () => {
+      await api(`invoices/${inv.id}`, { method: "DELETE" });
+      toast("ลบใบร่างแล้ว");
+      go("#/invoices");
     },
   });
-  if (response.status === 401 && !path.startsWith("auth/")) {
-    showLogin("เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง");
-    throw new Error("ต้องเข้าสู่ระบบ");
-  }
-  if (response.status === 403) {
-    throw new Error(`บทบาท${roleText[role()] ?? ""}ไม่มีสิทธิ์ทำรายการนี้`);
-  }
-  const body = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) {
-    const fieldErrors = body?.errors ? Object.values(body.errors).flat().join(" ") : "";
-    throw new Error(fieldErrors || body?.detail || body?.title || `HTTP ${response.status}`);
-  }
-  return body;
 }
 
-const fmtDate = (value) => (value ? thaiDate.format(new Date(value)) : "-");
-const chip = (status) => el("span", { class: `chip ${status}` }, statusText[status] ?? status);
-const todayThai = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+async function draftForm(existing) {
+  const [customers, productPage] = await Promise.all([api("customers?pageSize=100"), api("products?pageSize=100")]);
+  const activeCustomers = customers.items.filter((c) => c.isActive || c.id === existing?.customer.id);
+  const products = productPage.items.filter((p) => p.isActive);
+  if (!activeCustomers.length || !products.length) { toast("ต้องมีลูกค้าและสินค้าก่อนสร้างใบแจ้งหนี้", "error"); return; }
 
-// ---------- list ----------
+  const lines = h("div", { style: "display:grid;gap:8px" });
+  const productOptions = (selected) => products.map((p) => [p.id, `${p.sku} · ${p.name}`]).concat(selected && !products.some((p) => p.id === selected) ? [[selected, "(สินค้าที่ปิดใช้งาน)"]] : []);
 
-async function loadList() {
-  const search = document.getElementById("search").value.trim();
-  const page = await request(`invoices?pageSize=100${search ? `&search=${encodeURIComponent(search)}` : ""}`);
-  const list = document.getElementById("invoice-list");
-  list.replaceChildren(...page.items.map((inv) => el("li", {},
-    el("button", {
-      type: "button",
-      "aria-current": inv.id === selectedId ? "true" : "false",
-      onclick: () => select(inv.id),
-    },
-      el("span", { class: "who" }, inv.customerName),
-      el("span", { class: "amount" }, money.format(inv.total)),
-      el("span", { class: "meta" }, chip(inv.status), " ", inv.documentNumber ?? "ยังไม่ออกเลข"),
-      el("span", { class: "meta" }, inv.balance > 0 && inv.status === "Issued" ? `ค้าง ${money.format(inv.balance)}` : ""),
-    ))));
-  document.getElementById("list-empty").hidden = page.items.length > 0;
-}
-
-// ---------- detail ----------
-
-async function select(id) {
-  selectedId = id;
-  const [invoice, audit, payments] = await Promise.all([
-    request(`invoices/${id}`),
-    request(`invoices/${id}/audit`),
-    request(`invoices/${id}/payments`),
-  ]);
-  renderDetail(invoice, audit.items, payments.items);
-  await loadList();
-}
-
-function renderDetail(inv, audit, payments) {
-  const message = el("p", { class: "error", role: "alert" });
-  const busy = async (button, work) => {
-    button.disabled = true;
-    message.className = "error";
-    message.textContent = "";
-    try { await work(); } catch (e) { message.textContent = e.message; } finally { button.disabled = false; }
-  };
-
-  const toolbar = el("div", { class: "toolbar" },
-    el("button", { type: "button", onclick: () => openPdf(inv.id) }, "📄 PDF"));
-
-  if (inv.status === "Draft" && can.accounting(role())) {
-    const issue = el("button", { type: "button", class: "primary" }, "ออกใบแจ้งหนี้");
-    issue.addEventListener("click", () => busy(issue, async () => {
-      await request(`invoices/${inv.id}/issue`, { method: "POST" });
-      await select(inv.id);
-    }));
-    const remove = el("button", { type: "button", class: "danger" }, "ลบใบร่าง");
-    remove.addEventListener("click", () => busy(remove, async () => {
-      await request(`invoices/${inv.id}`, { method: "DELETE" });
-      selectedId = null;
-      document.getElementById("detail").replaceChildren(el("p", { class: "placeholder" }, "ลบใบร่างแล้ว"));
-      await loadList();
-    }));
-    toolbar.append(issue, remove);
-  } else if (inv.status === "Draft" && can.editDrafts(role())) {
-    toolbar.append(el("span", { class: "meta" }, "ฝ่ายบัญชีเป็นผู้ออกใบแจ้งหนี้"));
-  }
-
-  const sections = [];
-
-  if (inv.status === "Issued" && can.accounting(role())) {
-    const amount = el("input", { type: "number", min: "0.01", step: "0.01", value: inv.balance.toFixed(2), "aria-label": "จำนวนเงิน" });
-    const method = el("select", { "aria-label": "วิธีชำระ" },
-      Object.entries(methodText).map(([value, text]) => el("option", { value }, text)));
-    const pay = el("button", { type: "button", class: "primary" }, "บันทึกรับชำระ");
-    pay.addEventListener("click", () => busy(pay, async () => {
-      // One key per click: a network retry of this same request cannot record the payment twice.
-      await request(`invoices/${inv.id}/payments`, {
-        method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ amount: Number(amount.value), paidOn: todayThai(), method: method.value }),
-      });
-      await select(inv.id);
-    }));
-    sections.push(el("div", { class: "box" }, el("h3", {}, "รับชำระเงิน"),
-      el("div", { class: "row" }, amount, method), el("p", {}, pay)));
-
-    if (inv.amountPaid === 0) {
-      const reason = el("input", { type: "text", placeholder: "เหตุผลที่ยกเลิก", "aria-label": "เหตุผลที่ยกเลิก" });
-      const voidBtn = el("button", { type: "button", class: "danger" }, "ยกเลิกใบแจ้งหนี้");
-      voidBtn.addEventListener("click", () => busy(voidBtn, async () => {
-        await request(`invoices/${inv.id}/void`, { method: "POST", body: JSON.stringify({ reason: reason.value }) });
-        await select(inv.id);
-      }));
-      sections.push(el("div", { class: "box" }, el("h3", {}, "ยกเลิก (void)"), reason, el("p", {}, voidBtn)));
-    }
-  }
-
-  const totals = el("div", { class: "totals" },
-    "รวมเป็นเงิน", money.format(inv.subtotal),
-    inv.vatMode === "Inclusive" ? ["มูลค่าก่อน VAT", money.format(inv.vatableAmount)] : [],
-    `VAT ${inv.vatRate}%`, money.format(inv.vatAmount),
-    el("span", { class: "strong" }, "รวมทั้งสิ้น"), el("span", { class: "strong" }, money.format(inv.total)),
-    inv.withholdingTaxAmount > 0
-      ? [`หัก ณ ที่จ่าย ${inv.withholdingTaxRate}%`, `-${money.format(inv.withholdingTaxAmount)}`,
-         el("span", { class: "strong" }, "ยอดชำระสุทธิ"), el("span", { class: "strong" }, money.format(inv.amountDue))]
-      : [],
-    inv.amountPaid > 0 ? ["ชำระแล้ว", money.format(inv.amountPaid), "คงค้าง", money.format(inv.balance)] : []);
-
-  // Native replaceChildren would print arrays and null as text, so flatten and drop empties first.
-  const parts = [
-    el("div", { class: "detail-head" },
-      el("div", {},
-        el("h2", {}, inv.documentNumber ?? "ใบร่าง", " ", chip(inv.status)),
-        el("p", { class: "customer" }, inv.customer.name, " · เลขผู้เสียภาษี ", inv.customer.taxId),
-        el("p", { class: "customer" }, "วันที่ออก ", fmtDate(inv.issueDate), " · ครบกำหนด ", fmtDate(inv.dueDate))),
-      toolbar),
-    message,
-    el("table", {},
-      el("thead", {}, el("tr", {},
-        el("th", {}, "#"), el("th", {}, "รายการ"), el("th", { class: "num" }, "จำนวน"),
-        el("th", { class: "num" }, "ราคา/หน่วย"), el("th", { class: "num" }, "ส่วนลด"), el("th", { class: "num" }, "จำนวนเงิน"))),
-      el("tbody", {}, inv.lines.map((l) => el("tr", {},
-        el("td", {}, l.lineNumber), el("td", {}, l.description),
-        el("td", { class: "num" }, `${l.quantity} ${l.unit}`), el("td", { class: "num" }, money.format(l.unitPrice)),
-        el("td", { class: "num" }, l.discount ? money.format(l.discount) : "-"), el("td", { class: "num" }, money.format(l.amount)))))),
-    totals,
-    inv.voidReason ? el("p", { class: "error" }, "ยกเลิกเพราะ: ", inv.voidReason) : null,
-    sections,
-    payments.length ? el("div", { class: "box" }, el("h3", {}, "การชำระเงิน"),
-      el("ul", { class: "audit" }, payments.map((p) =>
-        el("li", {}, el("time", {}, fmtDate(p.paidOn)), `${p.receiptNumber} · ${methodText[p.method] ?? p.method} · ${money.format(p.amount)}`)))) : null,
-    el("div", { class: "box" }, el("h3", {}, "ประวัติ (audit log)"),
-      el("ul", { class: "audit" }, audit.map((a) =>
-        el("li", {}, el("time", {}, new Date(a.at).toLocaleTimeString("th-TH")), actionText[a.action] ?? a.action, el("span", { class: "meta" }, ` · ${a.actor}`))))),
-  ];
-  document.getElementById("detail").replaceChildren(...parts.flat().filter(Boolean));
-}
-
-async function openPdf(id) {
-  // The PDF endpoint needs the bearer token, so fetch it and show the bytes in a new tab.
-  const response = await fetch(`${api}/invoices/${id}/pdf`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
-  if (!response.ok) return;
-  const url = URL.createObjectURL(await response.blob());
-  window.open(url, "_blank", "noopener");
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-// ---------- new draft ----------
-
-function addLine() {
-  const line = document.getElementById("line-template").content.firstElementChild.cloneNode(true);
-  line.querySelector(".line-product").replaceChildren(...products.map((p) =>
-    el("option", { value: p.id }, `${p.name} · ${money.format(p.unitPrice)}/${p.unit}`)));
-  line.querySelector(".line-remove").addEventListener("click", () => line.remove());
-  document.getElementById("draft-lines").append(line);
-}
-
-async function openDraftDialog() {
-  const [customers, productPage] = await Promise.all([
-    request("customers?pageSize=100"),
-    request("products?pageSize=100"),
-  ]);
-  products = productPage.items.filter((p) => p.isActive);
-  document.getElementById("draft-customer").replaceChildren(...customers.items.filter((c) => c.isActive)
-    .map((c) => el("option", { value: c.id }, c.name)));
-  document.getElementById("draft-lines").replaceChildren();
-  document.getElementById("draft-error").textContent = "";
-  addLine();
-  document.getElementById("draft-dialog").showModal();
-}
-
-async function submitDraft(event) {
-  event.preventDefault();
-  const submit = document.getElementById("draft-submit");
-  submit.disabled = true;
-  try {
-    const lines = [...document.querySelectorAll("#draft-lines .line")].map((line) => ({
-      productId: line.querySelector(".line-product").value,
-      quantity: Number(line.querySelector(".line-qty").value),
-    }));
-    const draft = await request("invoices", {
-      method: "POST",
-      body: JSON.stringify({
-        customerId: document.getElementById("draft-customer").value,
-        vatMode: document.getElementById("draft-vat").value,
-        withholdingTaxRate: Number(document.getElementById("draft-wht").value),
-        lines,
-      }),
+  function addLine(line = {}) {
+    const fixedText = line.productId == null && line.description; // free-text line kept as-is when editing
+    const product = fixedText ? h("div", { class: "small" }, line.description, h("span", { class: "sub muted" }, line.unit))
+      : select({ value: line.productId ?? products[0].id, "aria-label": "สินค้า" }, productOptions(line.productId));
+    const qty = input({ type: "number", min: "0.0001", step: "any", value: line.quantity ?? 1, required: true, "aria-label": "จำนวน" });
+    const price = input({ type: "number", min: "0", step: "0.01", value: line.unitPrice ?? "", placeholder: "ตามสินค้า", "aria-label": "ราคาต่อหน่วย" });
+    const row = h("div", { class: "line-row" }, product, qty, price,
+      h("button", { type: "button", class: "btn btn-ghost btn-sm", "aria-label": "ลบรายการ", onclick: () => row.remove() }, "✕"));
+    row.toLine = () => ({
+      productId: fixedText ? null : product.value,
+      description: fixedText ? line.description : null,
+      unit: fixedText ? line.unit : null,
+      quantity: Number(qty.value),
+      unitPrice: price.value === "" ? null : Number(price.value),
+      discount: line.discount ?? 0,
     });
-    document.getElementById("draft-dialog").close();
-    await select(draft.id);
-  } catch (e) {
-    document.getElementById("draft-error").textContent = e.message;
-  } finally {
-    submit.disabled = false;
+    lines.append(row);
   }
+
+  (existing?.lines.length ? existing.lines : [{}]).forEach(addLine);
+  const customer = select({ name: "customer", value: existing?.customer.id ?? "", required: true }, activeCustomers.map((c) => [c.id, c.name]));
+  const vat = select({ value: existing?.vatMode ?? "Exclusive" }, [["Exclusive", "ราคายังไม่รวม VAT (บวก 7%)"], ["Inclusive", "ราคารวม VAT แล้ว"]]);
+  const wht = select({ value: existing?.withholdingTaxRate ?? 0 }, [[0, "ไม่หัก"], [1, "1%"], [1.5, "1.5%"], [2, "2%"], [3, "3% (ค่าบริการ)"], [5, "5% (ค่าเช่า)"]]);
+  const due = input({ type: "date", value: existing?.dueDate ?? new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) });
+  const notes = h("textarea", { class: "input", rows: 2, placeholder: "แสดงบนเอกสาร (ไม่บังคับ)" }, existing?.notes ?? "");
+
+  await openForm({
+    title: existing ? "แก้ไขใบร่าง" : "สร้างใบแจ้งหนี้ (ใบร่าง)",
+    submitText: existing ? "บันทึกการแก้ไข" : "บันทึกใบร่าง",
+    body: [
+      field("ลูกค้า", customer),
+      h("div", { class: "grid-2" }, field("การคิด VAT", vat), field("ภาษีหัก ณ ที่จ่าย", wht)),
+      h("div", { class: "grid-2" }, field("วันครบกำหนดชำระ", due), h("div")),
+      h("div", { class: "field" }, "รายการ",
+        h("div", { class: "line-row line-head" }, h("span", {}, "สินค้า/บริการ"), h("span", {}, "จำนวน"), h("span", {}, "ราคา/หน่วย"), h("span")),
+        lines,
+        h("div", {}, h("button", { type: "button", class: "btn btn-sm", onclick: () => addLine() }, "+ เพิ่มรายการ"))),
+      field("หมายเหตุ", notes),
+    ],
+    submit: async () => {
+      const payload = {
+        customerId: customer.value, vatMode: vat.value, withholdingTaxRate: Number(wht.value),
+        dueDate: due.value || null, notes: notes.value || null,
+        lines: [...lines.children].map((r) => r.toLine()),
+      };
+      const saved = existing
+        ? await api(`invoices/${existing.id}`, { method: "PUT", body: payload })
+        : await api("invoices", { method: "POST", body: payload });
+      toast(existing ? "บันทึกการแก้ไขแล้ว" : `สร้างใบร่างยอด ${baht(saved.total)} แล้ว`);
+      go(`#/invoices/${saved.id}`);
+    },
+  });
 }
 
-// ---------- wiring ----------
+async function paymentForm(inv) {
+  // One key for this dialog: if the network fails and the user presses save again, the API
+  // returns the first payment instead of recording it twice.
+  const key = crypto.randomUUID();
+  const amount = input({ type: "number", min: "0.01", step: "0.01", max: inv.balance, value: inv.balance.toFixed(2), required: true });
+  const date = input({ type: "date", value: todayIso(), max: todayIso(), required: true });
+  const method = select({}, Object.entries(METHOD));
+  const reference = input({ type: "text", placeholder: "เช่น เลขอ้างอิงการโอน", maxlength: 100 });
+  await openForm({
+    title: `รับชำระเงิน · ${inv.documentNumber}`,
+    submitText: "บันทึกรับชำระ",
+    body: [
+      h("div", { class: "banner banner-info" }, `ยอดคงค้าง ${baht(inv.balance)}`),
+      h("div", { class: "grid-2" }, field("จำนวนเงิน", amount), field("วันที่รับเงิน", date)),
+      h("div", { class: "grid-2" }, field("วิธีชำระ", method), field("เลขอ้างอิง", reference)),
+    ],
+    submit: async () => {
+      const p = await api(`invoices/${inv.id}/payments`, {
+        method: "POST", headers: { "Idempotency-Key": key },
+        body: { amount: Number(amount.value), paidOn: date.value, method: method.value, reference: reference.value || null },
+      });
+      toast(`ออกใบเสร็จ ${p.receiptNumber} แล้ว`);
+      route();
+    },
+  });
+}
 
-let searchTimer;
-document.getElementById("search").addEventListener("input", () => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(loadList, 250);
-});
-document.getElementById("new-draft-btn").addEventListener("click", openDraftDialog);
-document.getElementById("add-line").addEventListener("click", addLine);
-document.getElementById("draft-form").addEventListener("submit", submitDraft);
-document.getElementById("draft-cancel").addEventListener("click", () => document.getElementById("draft-dialog").close());
+async function voidForm(inv) {
+  const reason = h("textarea", { class: "input", rows: 3, required: true, maxlength: 500, placeholder: "เช่น ออกใบผิดลูกค้า" });
+  await openForm({
+    title: `ยกเลิกใบแจ้งหนี้ ${inv.documentNumber}`, submitText: "ยืนยันการยกเลิก", danger: true,
+    body: [h("p", { class: "muted" }, "เลขที่เอกสารจะยังคงอยู่และแสดงเป็น \"ยกเลิก\" ในรายงานภาษีขาย"), field("เหตุผล", reason)],
+    submit: async () => {
+      await api(`invoices/${inv.id}/void`, { method: "POST", body: { reason: reason.value } });
+      toast(`ยกเลิก ${inv.documentNumber} แล้ว`);
+      route();
+    },
+  });
+}
 
-function showLogin(message = "") {
+async function creditForm(inv) {
+  const remaining = inv.total - inv.creditedAmount;
+  const amount = input({ type: "number", min: "0.01", step: "0.01", max: remaining, required: true, placeholder: money(remaining) });
+  const reason = h("textarea", { class: "input", rows: 2, required: true, maxlength: 500, placeholder: "เช่น รับคืนสินค้า, ลดราคาตามที่ตกลง" });
+  await openForm({
+    title: `ออกใบลดหนี้ · ${inv.documentNumber}`, submitText: "ออกใบลดหนี้",
+    body: [
+      h("div", { class: "banner banner-info" }, `ลดหนี้ได้สูงสุด ${baht(remaining)} (รวม VAT) ระบบจะแยก VAT ให้อัตโนมัติ`),
+      field("จำนวนเงินที่ลด (รวม VAT)", amount), field("เหตุผล", reason),
+    ],
+    submit: async () => {
+      const n = await api(`invoices/${inv.id}/credit-notes`, { method: "POST", body: { amount: Number(amount.value), reason: reason.value } });
+      toast(`ออกใบลดหนี้ ${n.documentNumber} แล้ว`);
+      route();
+    },
+  });
+}
+
+// ---------------------------------------------------------------- customers
+
+async function viewCustomers() {
+  setCrumbs(["ลูกค้า"]);
+  const holder = h("div");
+  const search = input({ type: "search", placeholder: "ค้นหาชื่อหรือเลขผู้เสียภาษี", "aria-label": "ค้นหา" });
+  let page = 1;
+
+  async function load() {
+    const q = new URLSearchParams({ page, pageSize: PAGE_SIZE });
+    if (search.value.trim()) q.set("search", search.value.trim());
+    const data = await api(`customers?${q}`);
+    holder.replaceChildren(table([
+      { title: "ชื่อลูกค้า", cell: (c) => [h("strong", {}, c.name), c.address ? h("span", { class: "sub" }, c.address) : null] },
+      { title: "เลขประจำตัวผู้เสียภาษี", cell: (c) => [taxIdFmt(c.taxId), h("span", { class: "sub" }, branchFmt(c.branchCode))] },
+      { title: "ติดต่อ", cell: (c) => [c.email ?? "—", c.phone ? h("span", { class: "sub" }, c.phone) : null] },
+      { title: "สถานะ", cell: (c) => pill(c.isActive ? "Active" : "Inactive", c.isActive ? "ใช้งาน" : "ปิดใช้งาน") },
+    ], data.items, { onRow: (c) => go(`#/customers/${c.id}`), empty: "ไม่พบลูกค้า" }), pager(data, (p) => { page = p; load(); }));
+  }
+
+  let timer;
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; load(); }, 250); });
+  await load();
+  return h("div", {},
+    pageHead("ลูกค้า", "ข้อมูลผู้ซื้อที่พิมพ์บนใบกำกับภาษี",
+      can.manageCustomers() ? h("button", { type: "button", class: "btn btn-primary", onclick: () => customerForm() }, "+ เพิ่มลูกค้า") : null),
+    card(null, null, h("div", { class: "toolbar" }, search), holder));
+}
+
+async function viewCustomer(id) {
+  const [c, st] = await Promise.all([api(`customers/${id}`), api(`customers/${id}/statement`)]);
+  setCrumbs(["ลูกค้า", "#/customers"], [c.name]);
+
+  const actions = [];
+  if (can.manageCustomers()) {
+    actions.push(
+      h("button", { type: "button", class: "btn", onclick: () => toggleActive("customers", c) }, c.isActive ? "ปิดใช้งาน" : "เปิดใช้งาน"),
+      h("button", { type: "button", class: "btn", onclick: () => customerForm(c) }, "แก้ไขข้อมูล"));
+  }
+
+  return h("div", {},
+    pageHead([c.name, " ", pill(c.isActive ? "Active" : "Inactive", c.isActive ? "ใช้งาน" : "ปิดใช้งาน")],
+      `เลขประจำตัวผู้เสียภาษี ${taxIdFmt(c.taxId)} · ${branchFmt(c.branchCode)}`, actions),
+    h("div", { class: "kpis" },
+      h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "ยอดคงค้าง"), h("div", { class: "kpi-value" }, baht(st.closingBalance)), h("div", { class: "kpi-foot" }, `ณ วันที่ ${fmtDate(st.asOf)}`)),
+      h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "ที่อยู่"), h("div", { class: "kpi-foot" }, c.address ?? "—")),
+      h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "อีเมล"), h("div", { class: "kpi-foot" }, c.email ?? "—")),
+      h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "โทรศัพท์"), h("div", { class: "kpi-foot" }, c.phone ?? "—"))),
+    card("รายการเดินบัญชีลูกหนี้ (Statement)", h("span", { class: "small muted" }, "ใบแจ้งหนี้ · รับชำระ · ใบลดหนี้"), table([
+      { title: "วันที่", cell: (l) => fmtDate(l.date) },
+      { title: "เอกสาร", cell: (l) => [h("span", { class: "doc-no" }, l.documentNumber), l.reference ? h("span", { class: "sub" }, `อ้างอิง ${l.reference}`) : null] },
+      { title: "รายการ", cell: (l) => l.description },
+      { title: "เดบิต", num: true, cell: (l) => (l.debit ? money(l.debit) : "") },
+      { title: "เครดิต", num: true, cell: (l) => (l.credit ? money(l.credit) : "") },
+      { title: "คงเหลือ", num: true, cell: (l) => money(l.balance) },
+    ], st.lines, { empty: "ยังไม่มีเอกสารที่ออกให้ลูกค้ารายนี้" })));
+}
+
+async function customerForm(existing) {
+  const f = {
+    name: input({ value: existing?.name ?? "", required: true, maxlength: 200 }),
+    taxId: input({ value: existing?.taxId ?? "", required: true, inputmode: "numeric", maxlength: 13, pattern: "\\d{13}", placeholder: "13 หลัก" }),
+    branch: input({ value: existing?.branchCode ?? "00000", inputmode: "numeric", maxlength: 5, pattern: "\\d{5}" }),
+    address: h("textarea", { class: "input", rows: 2, maxlength: 500 }, existing?.address ?? ""),
+    email: input({ type: "email", value: existing?.email ?? "", maxlength: 254 }),
+    phone: input({ value: existing?.phone ?? "", maxlength: 30 }),
+  };
+  await openForm({
+    title: existing ? "แก้ไขข้อมูลลูกค้า" : "เพิ่มลูกค้า",
+    body: [
+      field("ชื่อลูกค้า / บริษัท", f.name),
+      h("div", { class: "grid-2" }, field("เลขประจำตัวผู้เสียภาษี", f.taxId, "ตรวจสอบหลักสุดท้ายอัตโนมัติ"), field("รหัสสาขา", f.branch, "00000 = สำนักงานใหญ่")),
+      field("ที่อยู่", f.address),
+      h("div", { class: "grid-2" }, field("อีเมล", f.email), field("โทรศัพท์", f.phone)),
+    ],
+    submit: async () => {
+      const body = { name: f.name.value, taxId: f.taxId.value, branchCode: f.branch.value || null, address: f.address.value || null, email: f.email.value || null, phone: f.phone.value || null };
+      const saved = existing ? await api(`customers/${existing.id}`, { method: "PUT", body }) : await api("customers", { method: "POST", body });
+      toast(existing ? "บันทึกข้อมูลลูกค้าแล้ว" : `เพิ่มลูกค้า ${saved.name} แล้ว`);
+      go(`#/customers/${saved.id}`);
+    },
+  });
+}
+
+async function toggleActive(kind, item) {
+  try {
+    await api(`${kind}/${item.id}/${item.isActive ? "deactivate" : "activate"}`, { method: "POST" });
+    toast(item.isActive ? "ปิดใช้งานแล้ว ใช้กับใบร่างใหม่ไม่ได้ แต่เอกสารเดิมไม่เปลี่ยน" : "เปิดใช้งานแล้ว");
+    route();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+// ---------------------------------------------------------------- products
+
+async function viewProducts() {
+  setCrumbs(["สินค้าและบริการ"]);
+  const data = await api("products?pageSize=100");
+  const columns = [
+    { title: "รหัสสินค้า", cell: (p) => h("span", { class: "doc-no" }, p.sku) },
+    { title: "ชื่อ", cell: (p) => p.name },
+    { title: "หน่วย", cell: (p) => p.unit },
+    { title: "ราคาต่อหน่วย (ก่อน VAT)", num: true, cell: (p) => money(p.unitPrice) },
+    { title: "สถานะ", cell: (p) => pill(p.isActive ? "Active" : "Inactive", p.isActive ? "ใช้งาน" : "ปิดใช้งาน") },
+  ];
+  if (can.manageProducts()) {
+    columns.push({ title: "", cell: (p) => h("div", { class: "actions" },
+      h("button", { type: "button", class: "btn btn-sm", onclick: (e) => { e.stopPropagation(); productForm(p); } }, "แก้ไข"),
+      h("button", { type: "button", class: "btn btn-sm btn-ghost", onclick: (e) => { e.stopPropagation(); toggleActive("products", p); } }, p.isActive ? "ปิดใช้งาน" : "เปิดใช้งาน")) });
+  }
+  return h("div", {},
+    pageHead("สินค้าและบริการ", can.manageProducts() ? "ราคาจะถูกคัดลอกลงใบแจ้งหนี้ตอนสร้างใบร่าง" : "เพิ่มหรือแก้ไขสินค้าได้เฉพาะผู้ดูแลระบบ",
+      can.manageProducts() ? h("button", { type: "button", class: "btn btn-primary", onclick: () => productForm() }, "+ เพิ่มสินค้า") : null),
+    card(null, null, table(columns, data.items, { empty: "ยังไม่มีสินค้า" })));
+}
+
+async function productForm(existing) {
+  const f = {
+    sku: input({ value: existing?.sku ?? "", required: true, maxlength: 50, placeholder: "เช่น SVC-001" }),
+    name: input({ value: existing?.name ?? "", required: true, maxlength: 200 }),
+    unit: input({ value: existing?.unit ?? "", required: true, maxlength: 30, placeholder: "ชิ้น, ชั่วโมง, เดือน" }),
+    price: input({ type: "number", min: "0", step: "0.01", value: existing?.unitPrice ?? "", required: true }),
+  };
+  await openForm({
+    title: existing ? "แก้ไขสินค้า" : "เพิ่มสินค้า",
+    body: [h("div", { class: "grid-2" }, field("รหัสสินค้า (SKU)", f.sku), field("หน่วย", f.unit)), field("ชื่อสินค้า/บริการ", f.name), field("ราคาต่อหน่วย (ก่อน VAT)", f.price)],
+    submit: async () => {
+      const body = { sku: f.sku.value, name: f.name.value, unit: f.unit.value, unitPrice: Number(f.price.value) };
+      if (existing) await api(`products/${existing.id}`, { method: "PUT", body }); else await api("products", { method: "POST", body });
+      toast("บันทึกสินค้าแล้ว");
+      route();
+    },
+  });
+}
+
+// ---------------------------------------------------------------- reports
+
+let reportPeriod = null;
+
+async function viewSalesTax() {
+  setCrumbs(["รายงาน"], ["รายงานภาษีขาย"]);
+  const now = new Date(Date.now() + 7 * 3600 * 1000);
+  const periods = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(now.getUTCFullYear(), now.getUTCMonth() - i, 1);
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}`;
+  });
+  reportPeriod ??= periods[0];
+  const r = await api(`reports/sales-tax?period=${reportPeriod}`);
+  const picker = select({ value: reportPeriod, "aria-label": "เดือนภาษี" }, periods.map((p) => [p, fmtPeriod(p)]));
+  picker.style.maxWidth = "220px";
+  picker.addEventListener("change", () => { reportPeriod = picker.value; route(); });
+
+  const TYPE = { Invoice: "ใบกำกับภาษี", CreditNote: "ใบลดหนี้" };
+  return h("div", {},
+    pageHead("รายงานภาษีขาย", `เดือนภาษี ${fmtPeriod(r.period)} · ใช้ประกอบการยื่น ภ.พ.30`,
+      h("button", { type: "button", class: "btn", onclick: () => download(`reports/sales-tax?period=${r.period}&format=csv`, `sales-tax-${r.period}.csv`).catch((e) => toast(e.message, "error")) }, "ส่งออก CSV (Excel)")),
+    h("div", { class: "kpis" },
+      h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "มูลค่าสินค้า/บริการ"), h("div", { class: "kpi-value" }, baht(r.totalVatableAmount)), h("div", { class: "kpi-foot" }, `${r.rows.length} เอกสาร`)),
+      h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "ภาษีขาย"), h("div", { class: "kpi-value" }, baht(r.totalVatAmount)), h("div", { class: "kpi-foot" }, "หักใบลดหนี้แล้ว"))),
+    card(null, null, h("div", { class: "toolbar" }, h("span", { class: "muted small" }, "เดือนภาษี"), picker), table([
+      { title: "วันที่", cell: (x) => fmtDate(x.date) },
+      { title: "เลขที่", cell: (x) => [h("span", { class: "doc-no" }, x.documentNumber), x.reference ? h("span", { class: "sub" }, `อ้างอิง ${x.reference}`) : null] },
+      { title: "ประเภท", cell: (x) => [TYPE[x.documentType] ?? x.documentType, x.void ? [" ", pill("Void")] : null] },
+      { title: "ผู้ซื้อ", cell: (x) => [x.customerName, h("span", { class: "sub" }, `${taxIdFmt(x.customerTaxId)} · ${branchFmt(x.customerBranchCode)}`)] },
+      { title: "มูลค่า", num: true, cell: (x) => money(x.vatableAmount) },
+      { title: "ภาษีขาย", num: true, cell: (x) => money(x.vatAmount) },
+    ], r.rows, { empty: "ไม่มีเอกสารในเดือนนี้" })));
+}
+
+// ---------------------------------------------------------------- users
+
+async function viewUsers() {
+  setCrumbs(["ระบบ"], ["ผู้ใช้งาน"]);
+  const users = await api("auth/users");
+  return h("div", {},
+    pageHead("ผู้ใช้งาน", "บทบาทกำหนดว่าผู้ใช้เห็นและทำอะไรได้บ้าง"),
+    card(null, null, table([
+      { title: "ชื่อ", cell: (u) => [h("strong", {}, u.displayName), h("span", { class: "sub" }, u.email)] },
+      { title: "บทบาท", cell: (u) => pill("Role", ROLE[u.role] ?? u.role) },
+      { title: "เข้าใช้ล่าสุด", cell: (u) => fmtDateTime(u.lastSignInAt) },
+    ], users)),
+    h("p", { class: "small muted", style: "margin-top:12px" }, "รหัสผ่านของบัญชีตัวอย่างทั้งหมดคือ Demo@1234"));
+}
+
+// ---------------------------------------------------------------- sign-in
+
+function signOut(message = "") {
   session = null;
   sessionStorage.removeItem("mi-session");
   document.getElementById("app").hidden = true;
   document.getElementById("login").hidden = false;
-  document.getElementById("user-chip").hidden = true;
-  document.getElementById("logout-btn").hidden = true;
   document.getElementById("login-error").textContent = message;
 }
 
 function startApp() {
   document.getElementById("login").hidden = true;
   document.getElementById("app").hidden = false;
-  const chip = document.getElementById("user-chip");
-  chip.replaceChildren(el("strong", {}, session.user.displayName), ` · ${roleText[session.user.role] ?? session.user.role}`);
-  chip.hidden = false;
-  document.getElementById("logout-btn").hidden = false;
-  document.getElementById("new-draft-btn").hidden = !can.editDrafts(role());
-  document.getElementById("detail").replaceChildren(el("p", { class: "placeholder" }, "เลือกใบแจ้งหนี้ทางซ้ายเพื่อดูรายละเอียด"));
-  loadList().catch((e) => {
-    document.getElementById("list-empty").hidden = false;
-    document.getElementById("list-empty").textContent = `โหลดข้อมูลไม่ได้: ${e.message}`;
-  });
+  const name = session.user.displayName;
+  document.getElementById("user-name").textContent = name;
+  document.getElementById("user-role").textContent = ROLE[session.user.role] ?? session.user.role;
+  document.getElementById("avatar").textContent = name.trim().charAt(0);
+  if (!location.hash || location.hash === "#") location.hash = "#/dashboard"; else route();
 }
 
 async function signIn(path, body) {
   const error = document.getElementById("login-error");
   error.textContent = "";
   try {
-    session = await request(path, { method: "POST", body: JSON.stringify(body) });
+    session = await api(path, { method: "POST", body });
     sessionStorage.setItem("mi-session", JSON.stringify(session));
     startApp();
   } catch (e) {
@@ -312,16 +880,15 @@ async function signIn(path, body) {
   }
 }
 
-document.querySelectorAll("#role-buttons button").forEach((button) =>
-  button.addEventListener("click", () => signIn("auth/demo-login", { role: button.dataset.role })));
-document.getElementById("login-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  signIn("auth/login", {
-    email: document.getElementById("login-email").value,
-    password: document.getElementById("login-password").value,
-  });
+document.querySelectorAll("#role-buttons [data-role]").forEach((b) =>
+  b.addEventListener("click", () => signIn("auth/demo-login", { role: b.dataset.role })));
+document.getElementById("login-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  signIn("auth/login", { email: document.getElementById("login-email").value, password: document.getElementById("login-password").value });
 });
-document.getElementById("logout-btn").addEventListener("click", () => showLogin());
+document.getElementById("logout-btn").addEventListener("click", () => signOut());
+document.getElementById("menu-toggle").addEventListener("click", () => document.getElementById("app").classList.toggle("nav-open"));
+window.addEventListener("hashchange", route);
 
 if (session && new Date(session.expiresAt) > new Date()) startApp();
-else showLogin();
+else signOut();

@@ -95,8 +95,8 @@ internal sealed class FakeInvoices : IInvoiceRepository
     public Task<Invoice?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.FirstOrDefault(i => i.Id == id));
 
-    public Task<PagedResult<Invoice>> ListAsync(PageQuery query, CancellationToken cancellationToken = default) =>
-        Task.FromResult(FakeCustomers.Paged(Items, query));
+    public Task<PagedResult<Invoice>> ListAsync(PageQuery query, InvoiceStatus? status = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(FakeCustomers.Paged(Items.Where(i => status is null || i.Status == status).ToList(), query));
 
     public Task<bool> AnyForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.Any(i => i.CustomerId == customerId));

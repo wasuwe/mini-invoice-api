@@ -3,109 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mini Invoice เดโม</title>
-  <link rel="stylesheet" href="app.css">
+  <title>Mini Invoice · ระบบใบแจ้งหนี้และใบกำกับภาษี</title>
+  <link rel="stylesheet" href="app.css?v=2">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">฿</span>
+  <!-- Sign-in -->
+  <div class="login" id="login" hidden>
+    <section class="login-hero">
+      <div class="brand"><span class="brand-mark">฿</span><div><div class="brand-name">Mini Invoice</div><div class="brand-org">Accounts Receivable</div></div></div>
       <div>
-        <h1>Mini Invoice</h1>
-        <p class="sub">ระบบออกใบแจ้งหนี้ / ใบกำกับภาษี · เดโม</p>
+        <h1>ออกใบแจ้งหนี้ ใบกำกับภาษี<br>และติดตามลูกหนี้ ในที่เดียว</h1>
+        <p>ระบบสาธิตสำหรับธุรกิจไทย คำนวณ VAT และภาษีหัก ณ ที่จ่ายให้อัตโนมัติ</p>
+        <ul>
+          <li>รันเลขที่เอกสารรายเดือน ไม่ซ้ำ ไม่ข้าม</li>
+          <li>ใบกำกับภาษี PDF ภาษาไทย พร้อมจำนวนเงินตัวอักษร</li>
+          <li>รับชำระ ใบลดหนี้ รายงานภาษีขาย และอายุลูกหนี้</li>
+          <li>สิทธิ์ตามบทบาท และบันทึกประวัติทุกการกระทำ</li>
+        </ul>
       </div>
-    </div>
-    <nav>
-      <span class="user-chip" id="user-chip" hidden></span>
-      <button type="button" class="link" id="logout-btn" hidden>ออกจากระบบ</button>
-      <a href="swagger/" target="_blank" rel="noopener">API (Swagger)</a>
-    </nav>
-  </header>
-
-  <p class="notice" id="demo-notice">
-    นี่คือระบบสาธิต ข้อมูลเป็นตัวอย่างและผู้เยี่ยมชมทุกคนใช้ร่วมกัน อย่าใส่ข้อมูลจริง
-  </p>
-
-  <section class="login" id="login" hidden aria-labelledby="login-title">
-    <h2 id="login-title">เข้าสู่ระบบ</h2>
-    <p class="sub">เลือกบทบาทเพื่อทดลองใช้งานทันที แต่ละบทบาทเห็นและทำได้ต่างกัน</p>
-    <div class="roles" id="role-buttons">
-      <button type="button" data-role="Admin"><strong>ผู้ดูแลระบบ</strong><span>ทำได้ทุกอย่าง รวมถึงสินค้าและผู้ใช้</span></button>
-      <button type="button" data-role="Accountant"><strong>ฝ่ายบัญชี</strong><span>ออกใบแจ้งหนี้ รับชำระ ยกเลิก ลดหนี้ รายงาน</span></button>
-      <button type="button" data-role="Sales"><strong>ฝ่ายขาย</strong><span>ลูกค้าและใบร่าง ออกใบหรือรับเงินไม่ได้</span></button>
-      <button type="button" data-role="Auditor"><strong>ผู้ตรวจสอบ</strong><span>ดูได้ทุกอย่าง แก้ไขไม่ได้</span></button>
-    </div>
-    <details>
-      <summary>เข้าด้วยอีเมลและรหัสผ่าน</summary>
-      <form id="login-form" class="login-form">
-        <label>อีเมล <input type="email" id="login-email" autocomplete="username" required></label>
-        <label>รหัสผ่าน <input type="password" id="login-password" autocomplete="current-password" required></label>
-        <button type="submit" class="primary">เข้าสู่ระบบ</button>
-      </form>
-    </details>
-    <p class="error" id="login-error" role="alert"></p>
-  </section>
-
-  <main class="layout" id="app" hidden>
-    <section class="panel" aria-labelledby="list-title">
-      <div class="panel-head">
-        <h2 id="list-title">ใบแจ้งหนี้</h2>
-        <button type="button" class="primary" id="new-draft-btn">+ สร้างใบร่าง</button>
-      </div>
-      <input type="search" id="search" placeholder="ค้นหาชื่อลูกค้าหรือเลขที่เอกสาร" aria-label="ค้นหา">
-      <ul class="invoice-list" id="invoice-list" aria-live="polite"></ul>
-      <p class="empty" id="list-empty" hidden>ไม่พบใบแจ้งหนี้</p>
+      <p class="small" style="color: #7486a0">ระบบสาธิต · ข้อมูลเป็นตัวอย่างและผู้เยี่ยมชมทุกคนใช้ร่วมกัน</p>
     </section>
-
-    <section class="panel detail" id="detail" aria-live="polite">
-      <p class="placeholder">เลือกใบแจ้งหนี้ทางซ้ายเพื่อดูรายละเอียด</p>
+    <section class="login-panel">
+      <div class="card login-card">
+        <h2>เข้าสู่ระบบ</h2>
+        <p class="muted">เลือกบทบาทเพื่อทดลองใช้งาน แต่ละบทบาทเห็นและทำได้ต่างกัน</p>
+        <div class="role-grid" id="role-buttons">
+          <button type="button" class="role-tile" data-role="Admin"><strong>ผู้ดูแลระบบ</strong><span>ทุกอย่าง รวมถึงสินค้าและผู้ใช้</span></button>
+          <button type="button" class="role-tile" data-role="Accountant"><strong>ฝ่ายบัญชี</strong><span>ออกใบ รับชำระ ลดหนี้ รายงาน</span></button>
+          <button type="button" class="role-tile" data-role="Sales"><strong>ฝ่ายขาย</strong><span>ลูกค้าและใบร่าง</span></button>
+          <button type="button" class="role-tile" data-role="Auditor"><strong>ผู้ตรวจสอบ</strong><span>ดูได้ทุกอย่าง แก้ไขไม่ได้</span></button>
+        </div>
+        <div class="divider">หรือเข้าด้วยอีเมล</div>
+        <form class="login-form" id="login-form">
+          <label class="field">อีเมล <input class="input" type="email" id="login-email" autocomplete="username" placeholder="accountant@demo.local" required></label>
+          <label class="field">รหัสผ่าน <input class="input" type="password" id="login-password" autocomplete="current-password" placeholder="Demo@1234" required></label>
+          <button type="submit" class="btn btn-primary">เข้าสู่ระบบ</button>
+        </form>
+        <p class="form-error" id="login-error" role="alert"></p>
+      </div>
     </section>
-  </main>
+  </div>
 
-  <dialog id="draft-dialog">
-    <form id="draft-form" method="dialog">
-      <h2>สร้างใบร่าง</h2>
-      <label>ลูกค้า
-        <select id="draft-customer" required></select>
-      </label>
-      <div class="row">
-        <label>ราคา
-          <select id="draft-vat">
-            <option value="Exclusive">ยังไม่รวม VAT (บวกเพิ่ม 7%)</option>
-            <option value="Inclusive">รวม VAT แล้ว</option>
-          </select>
-        </label>
-        <label>หัก ณ ที่จ่าย
-          <select id="draft-wht">
-            <option value="0">ไม่หัก</option>
-            <option value="1">1%</option>
-            <option value="2">2%</option>
-            <option value="3">3%</option>
-            <option value="5">5%</option>
-          </select>
-        </label>
-      </div>
-      <fieldset>
-        <legend>รายการ</legend>
-        <div id="draft-lines"></div>
-        <button type="button" class="link" id="add-line">+ เพิ่มรายการ</button>
-      </fieldset>
-      <p class="error" id="draft-error" role="alert"></p>
-      <div class="actions">
-        <button type="button" id="draft-cancel">ยกเลิก</button>
-        <button type="submit" class="primary" id="draft-submit">บันทึกใบร่าง</button>
-      </div>
-    </form>
-  </dialog>
-
-  <template id="line-template">
-    <div class="line">
-      <select class="line-product" aria-label="สินค้า"></select>
-      <input class="line-qty" type="number" min="0.0001" step="any" value="1" aria-label="จำนวน">
-      <button type="button" class="link line-remove" aria-label="ลบรายการ">✕</button>
+  <!-- Application -->
+  <div class="shell" id="app" hidden>
+    <aside class="sidebar" aria-label="เมนูหลัก">
+      <div class="brand"><span class="brand-mark">฿</span><div><div class="brand-name">Mini Invoice</div><div class="brand-org">บริษัท มินิ อินวอยซ์ เดโม จำกัด</div></div></div>
+      <nav class="nav" id="nav"></nav>
+      <div class="sidebar-foot">Demo environment · API v1</div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button type="button" class="btn btn-ghost menu-toggle" id="menu-toggle" aria-label="เปิดเมนู">☰</button>
+        <nav class="crumbs" id="crumbs" aria-label="ตำแหน่ง"></nav>
+        <div class="spacer"></div>
+        <span class="demo-badge">DEMO</span>
+        <div class="user">
+          <span class="avatar" id="avatar" aria-hidden="true"></span>
+          <div class="user-meta"><div class="user-name" id="user-name"></div><div class="user-role" id="user-role"></div></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">ออกจากระบบ</button>
+        </div>
+      </header>
+      <main class="content" id="view" tabindex="-1"></main>
     </div>
-  </template>
+  </div>
 
-  <script src="app.js"></script>
+  <dialog id="modal"></dialog>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+  <script src="app.js?v=2"></script>
 </body>
 </html>

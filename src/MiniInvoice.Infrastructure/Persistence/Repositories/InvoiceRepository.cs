@@ -10,9 +10,13 @@ internal sealed class InvoiceRepository(AppDbContext db) : IInvoiceRepository
     public Task<Invoice?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Invoices.Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
 
-    public Task<PagedResult<Invoice>> ListAsync(PageQuery query, CancellationToken cancellationToken = default)
+    public Task<PagedResult<Invoice>> ListAsync(PageQuery query, InvoiceStatus? status = null, CancellationToken cancellationToken = default)
     {
         IQueryable<Invoice> invoices = db.Invoices.AsNoTracking();
+        if (status is not null)
+        {
+            invoices = invoices.Where(i => i.Status == status);
+        }
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
