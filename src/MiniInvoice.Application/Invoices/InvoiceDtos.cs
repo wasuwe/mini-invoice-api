@@ -124,7 +124,7 @@ public sealed class VoidInvoiceRequestValidator : AbstractValidator<VoidInvoiceR
     }
 }
 
-public sealed record AuditEntryResponse(string Action, DateTimeOffset At, IReadOnlyDictionary<string, string> Details)
+public sealed record AuditEntryResponse(string Action, DateTimeOffset At, string Actor, IReadOnlyDictionary<string, string> Details)
 {
-    public static AuditEntryResponse From(AuditEntry e) => new(e.Action, e.At, e.Details);
+    public static AuditEntryResponse From(AuditEntry e) => new(e.Action, e.At, e.Actor ?? "system", e.Details);
 }

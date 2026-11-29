@@ -26,14 +26,14 @@ public static class HealthCheckExtensions
     public static IEndpointRouteBuilder MapAppHealthChecks(this IEndpointRouteBuilder endpoints)
     {
         // Liveness: the process is up. Does not touch dependencies.
-        endpoints.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+        endpoints.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 
         // Readiness: SQL Server and MongoDB are reachable.
         endpoints.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
             Predicate = check => check.Tags.Contains(ReadyTag),
             ResponseWriter = WriteJsonAsync,
-        });
+        }).AllowAnonymous();
 
         return endpoints;
     }

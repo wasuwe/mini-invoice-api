@@ -10,9 +10,11 @@ namespace MiniInvoice.Infrastructure.Audit;
 /// an entry is visible as soon as its transaction commits. In demo mode the outbox table is the
 /// audit store.
 /// </summary>
-internal sealed class OutboxAuditLog(AppDbContext db, MongoAuditStore? mongo = null) : IAuditLog
+internal sealed class OutboxAuditLog(AppDbContext db, ICurrentUser currentUser, MongoAuditStore? mongo = null) : IAuditLog
 {
-    public void Record(AuditEntry entry) => db.AuditOutbox.Add(AuditOutboxMessage.From(entry));
+    /// <summary>Stages the entry, stamped with the signed-in user unless it names an actor itself.</summary>
+    public void Record(AuditEntry entry) =>
+        db.AuditOutbox.Add(AuditOutboxMessage.From(entry with { Actor = entry.Actor ?? currentUser.Name }));
 
     public async Task<PagedResult<AuditEntry>> ListAsync(
         string entityType, string entityId, PageQuery query, CancellationToken cancellationToken = default)

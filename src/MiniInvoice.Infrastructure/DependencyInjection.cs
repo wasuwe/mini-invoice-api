@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using MiniInvoice.Application.Auth;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.CreditNotes;
 using MiniInvoice.Application.Customers;
@@ -28,12 +30,17 @@ public static class DependencyInjection
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
         services.AddScoped<ICreditNoteRepository, CreditNoteRepository>();
+        services.AddScoped<IUserRepository, UserRepository>();
+
+        // The API host replaces this with the signed-in user; elsewhere actions are by "system".
+        services.TryAddScoped<ICurrentUser, SystemUser>();
 
         services.AddOptions<SellerOptions>().Bind(configuration.GetSection(SellerOptions.SectionName));
         services.AddSingleton<IInvoiceDocumentRenderer, QuestPdfInvoiceRenderer>();
 
         var demo = configuration.GetSection(DemoModeOptions.SectionName).Get<DemoModeOptions>() ?? new DemoModeOptions();
         services.AddSingleton(demo);
+        services.AddSingleton(new DemoSignInOptions(demo.Enabled));
 
         if (demo.Enabled && PostgresSettings.FromConfiguration(configuration) is { } postgres)
         {
@@ -63,7 +70,7 @@ public static class DependencyInjection
             npgsql => npgsql
                 // Serverless Postgres (Neon) may need a moment to wake up from scale-to-zero.
                 .EnableRetryOnFailure(maxRetryCount: 6, maxRetryDelay: TimeSpan.FromSeconds(10), errorCodesToAdd: null)));
-        services.AddScoped<IAuditLog>(sp => new OutboxAuditLog(sp.GetRequiredService<AppDbContext>()));
+        services.AddScoped<IAuditLog>(sp => new OutboxAuditLog(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ICurrentUser>()));
     }
 
     /// <summary>SQLite file per instance: no external services, but each instance has its own data.</summary>
@@ -73,7 +80,7 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options =>
             options.UseSqlite($"Data Source={demo.ResolveDatabasePath()};Default Timeout=30"));
         // The outbox table doubles as the audit store: no MongoDB in demo mode.
-        services.AddScoped<IAuditLog>(sp => new OutboxAuditLog(sp.GetRequiredService<AppDbContext>()));
+        services.AddScoped<IAuditLog>(sp => new OutboxAuditLog(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ICurrentUser>()));
     }
 
     /// <summary>SQL Server + MongoDB.</summary>
@@ -99,7 +106,7 @@ public static class DependencyInjection
         // Audit entries are saved to the SQL outbox with each change and copied to MongoDB in the background.
         services.AddScoped<MongoAuditStore>();
         services.AddScoped<IAuditLog>(sp => new OutboxAuditLog(
-            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<MongoAuditStore>()));
+            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<ICurrentUser>(), sp.GetRequiredService<MongoAuditStore>()));
         services.AddHostedService<OutboxDispatcher>();
 
         services.AddOptions<MongoOptions>()

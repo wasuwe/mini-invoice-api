@@ -6,7 +6,8 @@ public sealed record AuditEntry(
     string EntityId,
     string Action,
     DateTimeOffset At,
-    IReadOnlyDictionary<string, string> Details);
+    IReadOnlyDictionary<string, string> Details,
+    string? Actor = null);
 
 /// <summary>
 /// Append-only trail of document events.

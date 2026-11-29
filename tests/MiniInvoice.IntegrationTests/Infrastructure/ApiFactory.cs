@@ -41,6 +41,13 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(Faults)));
     }
 
+    /// <summary>Every client signs in as Admin; tests about roles switch with SignInAs/Anonymous.</summary>
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.SignInAs(Services);
+    }
+
     async Task IAsyncLifetime.DisposeAsync()
     {
         await base.DisposeAsync();

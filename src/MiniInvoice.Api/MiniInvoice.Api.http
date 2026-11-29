@@ -13,12 +13,36 @@ GET {{baseUrl}}/health/live
 GET {{baseUrl}}/health/ready
 
 #####################################################################
+# Sign in (every API call below needs the token)
+#####################################################################
+
+### Demo: sign in as a role (Admin, Accountant, Sales, Auditor)
+# @name login
+POST {{api}}/auth/demo-login
+Content-Type: application/json
+
+{ "role": "Admin" }
+
+### Or with email + password (sample users: admin@ / accountant@ / sales@ / auditor@demo.local, password Demo@1234)
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "email": "accountant@demo.local", "password": "Demo@1234" }
+
+@token = {{login.response.body.$.accessToken}}
+
+### Who am I
+GET {{api}}/auth/me
+Authorization: Bearer {{token}}
+
+#####################################################################
 # Customers
 #####################################################################
 
 ### Create a customer (branch code defaults to 00000 = head office)
 # @name createCustomer
 POST {{api}}/customers
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -31,6 +55,7 @@ Content-Type: application/json
 
 ### Invalid tax ID (wrong check digit): 400 ProblemDetails with field errors
 POST {{api}}/customers
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -40,9 +65,11 @@ Content-Type: application/json
 
 ### List customers (paged, search by name or start of tax ID)
 GET {{api}}/customers?page=1&pageSize=20&search=สยาม
+Authorization: Bearer {{token}}
 
 ### Get one customer
 GET {{api}}/customers/{{createCustomer.response.body.$.id}}
+Authorization: Bearer {{token}}
 
 #####################################################################
 # Products
@@ -51,6 +78,7 @@ GET {{api}}/customers/{{createCustomer.response.body.$.id}}
 ### Create a product (SKU is stored upper-case and must be unique)
 # @name createProduct
 POST {{api}}/products
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -62,6 +90,7 @@ Content-Type: application/json
 
 ### List products
 GET {{api}}/products?search=SVC
+Authorization: Bearer {{token}}
 
 #####################################################################
 # Draft invoice -> issue -> pay
@@ -71,6 +100,7 @@ GET {{api}}/products?search=SVC
 # VAT 7% on top, 3% withholding tax on the pre-VAT amount.
 # @name createDraft
 POST {{api}}/invoices
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -86,6 +116,7 @@ Content-Type: application/json
 
 ### Replace the draft (all lines are replaced; totals are recalculated)
 PUT {{api}}/invoices/{{createDraft.response.body.$.id}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -100,10 +131,12 @@ Content-Type: application/json
 ### Issue: assigns the next number for this month, e.g. INV-202611-0001
 # @name issue
 POST {{api}}/invoices/{{createDraft.response.body.$.id}}/issue
+Authorization: Bearer {{token}}
 
 ### Record a partial payment. Use a fresh Idempotency-Key per payment;
 # sending this exact request again replays the first result (Idempotent-Replayed: true).
 POST {{api}}/invoices/{{createDraft.response.body.$.id}}/payments
+Authorization: Bearer {{token}}
 Content-Type: application/json
 Idempotency-Key: {{$guid}}
 
@@ -116,18 +149,23 @@ Idempotency-Key: {{$guid}}
 
 ### Payments of the invoice
 GET {{api}}/invoices/{{createDraft.response.body.$.id}}/payments
+Authorization: Bearer {{token}}
 
 ### The invoice now shows amountPaid and balance
 GET {{api}}/invoices/{{createDraft.response.body.$.id}}
+Authorization: Bearer {{token}}
 
 ### Tax invoice PDF (Thai, A4). Open the response in a browser or save it.
 GET {{api}}/invoices/{{createDraft.response.body.$.id}}/pdf
+Authorization: Bearer {{token}}
 
 ### Sales tax report for this month (add &format=csv for a spreadsheet)
 GET {{api}}/reports/sales-tax?period={{$datetime 'yyyyMM'}}
+Authorization: Bearer {{token}}
 
 ### Credit note for part of the invoice (VAT included)
 POST {{api}}/invoices/{{createDraft.response.body.$.id}}/credit-notes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -137,9 +175,11 @@ Content-Type: application/json
 
 ### Audit trail from MongoDB: DraftCreated, DraftUpdated, Issued, PaymentRecorded
 GET {{api}}/invoices/{{createDraft.response.body.$.id}}/audit
+Authorization: Bearer {{token}}
 
 ### List invoices (newest first; search by customer name or document number)
 GET {{api}}/invoices?search=INV-
+Authorization: Bearer {{token}}
 
 #####################################################################
 # Void, deactivate
@@ -147,6 +187,7 @@ GET {{api}}/invoices?search=INV-
 
 ### Void an issued invoice without payments (this one has a payment, so it returns 409)
 POST {{api}}/invoices/{{createDraft.response.body.$.id}}/void
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -155,6 +196,8 @@ Content-Type: application/json
 
 ### A customer used on an invoice cannot be deleted (409)...
 DELETE {{api}}/customers/{{createCustomer.response.body.$.id}}
+Authorization: Bearer {{token}}
 
 ### ...deactivate it instead; it stays on old invoices but cannot go on new drafts
 POST {{api}}/customers/{{createCustomer.response.body.$.id}}/deactivate
+Authorization: Bearer {{token}}
