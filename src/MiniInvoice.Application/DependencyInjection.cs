@@ -1,5 +1,7 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
+using MiniInvoice.Application.Customers;
+using MiniInvoice.Application.Products;
 
 namespace MiniInvoice.Application;
 
@@ -8,6 +10,11 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+        services.AddSingleton(TimeProvider.System);
+
+        services.AddScoped<CustomerService>();
+        services.AddScoped<ProductService>();
+
         return services;
     }
 }

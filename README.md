@@ -91,7 +91,7 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 ## Roadmap
 
 - [x] Project skeleton, Docker Compose, health checks, CI
-- [ ] Customers and products (CRUD, validation, paging, ProblemDetails)
+- [x] Customers and products (CRUD, validation, paging, ProblemDetails)
 - [ ] Draft invoices (VAT 7% inclusive/exclusive, withholding tax, line discounts)
 - [ ] Issuing and document numbering (`DocumentSequence`, concurrency)
 - [ ] Payments with `Idempotency-Key`, voiding, MongoDB audit log

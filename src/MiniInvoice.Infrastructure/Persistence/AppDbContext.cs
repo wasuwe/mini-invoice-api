@@ -1,10 +1,16 @@
 using Microsoft.EntityFrameworkCore;
+using MiniInvoice.Domain.Customers;
 using MiniInvoice.Domain.Documents;
+using MiniInvoice.Domain.Products;
 
 namespace MiniInvoice.Infrastructure.Persistence;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<Customer> Customers => Set<Customer>();
+
+    public DbSet<Product> Products => Set<Product>();
+
     public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
