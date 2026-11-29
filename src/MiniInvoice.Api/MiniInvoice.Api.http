@@ -1,0 +1,7 @@
+@baseUrl = http://localhost:8080
+
+### Liveness
+GET {{baseUrl}}/health/live
+
+### Readiness (SQL Server + MongoDB)
+GET {{baseUrl}}/health/ready

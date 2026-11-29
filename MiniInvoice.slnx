@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MiniInvoice.Api/MiniInvoice.Api.csproj" />
+    <Project Path="src/MiniInvoice.Application/MiniInvoice.Application.csproj" />
+    <Project Path="src/MiniInvoice.Domain/MiniInvoice.Domain.csproj" />
+    <Project Path="src/MiniInvoice.Infrastructure/MiniInvoice.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MiniInvoice.IntegrationTests/MiniInvoice.IntegrationTests.csproj" />
+    <Project Path="tests/MiniInvoice.UnitTests/MiniInvoice.UnitTests.csproj" />
+  </Folder>
+</Solution>

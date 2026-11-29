@@ -1,0 +1,20 @@
+using Microsoft.EntityFrameworkCore;
+using MiniInvoice.Domain.Documents;
+
+namespace MiniInvoice.Infrastructure.Persistence;
+
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+{
+    public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        // Money is always decimal(18,2); never let EF fall back to its default precision.
+        configurationBuilder.Properties<decimal>().HavePrecision(18, 2);
+    }
+}
