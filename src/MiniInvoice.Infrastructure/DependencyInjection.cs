@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MiniInvoice.Application.Common;
+using MiniInvoice.Application.CreditNotes;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
@@ -26,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<IDocumentNumberGenerator, DocumentNumberGenerator>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
+        services.AddScoped<ICreditNoteRepository, CreditNoteRepository>();
 
         services.AddOptions<SellerOptions>().Bind(configuration.GetSection(SellerOptions.SectionName));
         services.AddSingleton<IInvoiceDocumentRenderer, QuestPdfInvoiceRenderer>();
