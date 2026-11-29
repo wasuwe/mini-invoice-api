@@ -91,9 +91,10 @@ public sealed class InvoicePdfDocument(InvoiceResponse invoice, SellerOptions se
                 col.Item().Text($"ยกเลิกเมื่อ {FormatDate(invoice.VoidedAt)}  เหตุผล: {invoice.VoidReason}").FontColor(Colors.Red.Darken2);
             }
 
-            if (invoice.AmountPaid > 0)
+            if (invoice.AmountPaid > 0 || invoice.CreditedAmount > 0)
             {
-                col.Item().Text($"รับชำระแล้ว {Money(invoice.AmountPaid)} บาท  คงค้าง {Money(invoice.Balance)} บาท").Bold();
+                var credited = invoice.CreditedAmount > 0 ? $"  ลดหนี้แล้ว {Money(invoice.CreditedAmount)} บาท" : "";
+                col.Item().Text($"รับชำระแล้ว {Money(invoice.AmountPaid)} บาท{credited}  คงค้าง {Money(invoice.Balance)} บาท").Bold();
             }
 
             if (!string.IsNullOrWhiteSpace(invoice.Notes))

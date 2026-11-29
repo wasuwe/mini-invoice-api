@@ -76,6 +76,14 @@ public sealed class PaymentService(
                 invoice.ApplyPayment(payment.Amount, now);
                 payments.Add(payment);
                 idempotency.Add(new IdempotencyRecord(idempotencyKey!, requestHash, payment.Id, now));
+                audit.Record(new AuditEntry("Invoice", invoice.Id.ToString(), "PaymentRecorded", now, new Dictionary<string, string>
+                {
+                    ["paymentId"] = payment.Id.ToString(),
+                    ["receiptNumber"] = payment.ReceiptNumber,
+                    ["amount"] = payment.Amount.ToString(CultureInfo.InvariantCulture),
+                    ["method"] = payment.Method.ToString(),
+                    ["status"] = invoice.Status.ToString(),
+                }));
 
                 await unitOfWork.SaveChangesAsync(txCt);
             }, ct);
@@ -90,15 +98,6 @@ public sealed class PaymentService(
 
             throw;
         }
-
-        await audit.WriteAsync(new AuditEntry("Invoice", invoice.Id.ToString(), "PaymentRecorded", now, new Dictionary<string, string>
-        {
-            ["paymentId"] = payment.Id.ToString(),
-            ["receiptNumber"] = payment.ReceiptNumber,
-            ["amount"] = payment.Amount.ToString(CultureInfo.InvariantCulture),
-            ["method"] = payment.Method.ToString(),
-            ["status"] = invoice.Status.ToString(),
-        }), ct);
 
         return new RecordPaymentResult(PaymentResponse.From(payment), Replayed: false);
     }

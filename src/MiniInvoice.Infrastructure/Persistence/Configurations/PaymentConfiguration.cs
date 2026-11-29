@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using MiniInvoice.Application.Common;
+using MiniInvoice.Domain.CreditNotes;
 using MiniInvoice.Domain.Invoices;
 using MiniInvoice.Domain.Payments;
 
@@ -35,5 +36,24 @@ internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<
         builder.HasKey(r => r.Key);
         builder.Property(r => r.Key).HasMaxLength(IdempotencyRecord.KeyMaxLength).IsUnicode(false);
         builder.Property(r => r.RequestHash).HasMaxLength(64).IsFixedLength().IsUnicode(false).IsRequired();
+    }
+}
+
+internal sealed class CreditNoteConfiguration : IEntityTypeConfiguration<CreditNote>
+{
+    public void Configure(EntityTypeBuilder<CreditNote> builder)
+    {
+        builder.ToTable("CreditNote", t => t.HasCheckConstraint("CK_CreditNote_Amount_Positive", "[Amount] > 0"));
+        builder.HasKey(c => c.Id);
+        builder.Property(c => c.Id).ValueGeneratedNever();
+
+        builder.Property(c => c.DocumentNumber).HasMaxLength(20).IsUnicode(false).IsRequired();
+        builder.Property(c => c.Reason).HasMaxLength(CreditNote.ReasonMaxLength).IsRequired();
+
+        builder.HasOne<Invoice>().WithMany().HasForeignKey(c => c.InvoiceId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(c => c.DocumentNumber).IsUnique();
+        builder.HasIndex(c => c.IssueDate);
+        builder.HasIndex(c => new { c.InvoiceId, c.CreatedAt });
     }
 }
