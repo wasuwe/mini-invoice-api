@@ -172,7 +172,12 @@ textarea.input { height: auto; min-height: 72px; padding: 8px 10px; resize: vert
 .card-head + .table-wrap, .card-head + .empty, .card-head + .toolbar { margin-top: 12px; }
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 16px; }
 @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 560px) { .kpis { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi { padding: 14px; }
+  .kpi-value { font-size: 19px; }
+  .kpi-label, .kpi-foot { font-size: 12px; }
+}
 .kpi { padding: 18px 20px; }
 .kpi-label { font-size: 13px; color: var(--text-2); font-weight: 600; }
 .kpi-value { font-size: 26px; font-weight: 700; margin-top: 6px; letter-spacing: -.01em; }
@@ -195,6 +200,11 @@ textarea.input { height: auto; min-height: 72px; padding: 8px 10px; resize: vert
 @media (max-width: 720px) {
   .table-wrap > table { min-width: 720px; }
   .table-wrap td:not(.num):not(.nowrap) { min-width: 150px; }
+  /* Invoice lines read like a document: item + amount, quantity x price on a sub-line. */
+  .table-wrap.doc-lines > table { min-width: 0; }
+  .doc-lines td:not(.num):not(.nowrap) { min-width: 0; }
+  .doc-lines tr > :nth-child(1), .doc-lines tr > :nth-child(3), .doc-lines tr > :nth-child(4), .doc-lines tr > :nth-child(5) { display: none; }
+  .doc-lines td .sub.only-narrow { display: block; }
   td, th { padding-left: 12px; padding-right: 12px; }
   .toolbar .input { max-width: none; flex: 1 1 100%; }
 }
@@ -205,6 +215,7 @@ tbody tr:last-child td { border-bottom: none; }
 tr.clickable { cursor: pointer; outline: none; }
 tr.clickable:hover td { background: var(--surface-2); }
 td .sub { display: block; font-size: 12px; color: var(--text-2); }
+td .sub.only-narrow { display: none; }
 .doc-no { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.nowrap { white-space: nowrap; }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-2); }
@@ -258,7 +269,8 @@ td.nowrap { white-space: nowrap; }
 .banner-warn strong { color: var(--warn); }
 
 /* ---------- charts ---------- */
-.chart { width: 100%; height: 240px; display: block; overflow: visible; }
+.chart-box { width: 100%; min-height: 200px; }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
 .chart .gridline { stroke: var(--grid); stroke-width: 1; }
 .chart .baseline { stroke: var(--axis); stroke-width: 1; }
 .chart .tick { fill: var(--text-2); font-size: 12px; font-family: var(--font); }
@@ -285,6 +297,12 @@ dialog form { margin: 0; }
 .form-error { color: var(--bad); font-size: 14px; min-height: 1em; }
 .line-row { display: grid; grid-template-columns: minmax(0, 1fr) 90px 110px 36px; gap: 8px; align-items: center; }
 .line-head { font-size: 12px; font-weight: 700; color: var(--text-2); }
+@media (max-width: 560px) {
+  /* Product gets its own row so the selected item is readable; quantity and price share the next. */
+  .line-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; row-gap: 6px; }
+  .line-row:not(.line-head) { padding-bottom: 10px; border-bottom: 1px dashed var(--border); }
+  .line-row > :first-child { grid-column: 1 / -1; }
+}
 .toasts { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 8px; z-index: 60; }
 .toast { min-width: 260px; max-width: 420px; padding: 12px 16px; border-radius: 8px; background: var(--text); color: var(--surface); box-shadow: var(--shadow-lg); font-size: 14px; animation: rise .2s ease-out; }
 .toast-error { background: var(--bad); color: #fff; }
