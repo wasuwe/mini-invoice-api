@@ -53,6 +53,22 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
     public Task<InvoiceResponse> Issue(Guid id, CancellationToken ct) =>
         invoices.IssueAsync(id, ct);
 
+    /// <summary>Voids an issued invoice that has no payments. The document number is kept, not reused.</summary>
+    [HttpPost("{id:guid}/void")]
+    [ProducesResponseType<InvoiceResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<InvoiceResponse> Void(Guid id, VoidInvoiceRequest request, CancellationToken ct) =>
+        invoices.VoidAsync(id, request, ct);
+
+    /// <summary>What happened to the invoice, oldest first (from the MongoDB audit log).</summary>
+    [HttpGet("{id:guid}/audit")]
+    [ProducesResponseType<PagedResult<AuditEntryResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<PagedResult<AuditEntryResponse>> Audit(Guid id, [FromQuery] PageQuery query, CancellationToken ct) =>
+        invoices.AuditTrailAsync(id, query, ct);
+
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

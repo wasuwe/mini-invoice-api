@@ -88,6 +88,10 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - Invoices copy the customer's details and each product's description, unit and price when the draft is saved, so later edits to customers or products do not change existing invoices.
 - A customer or product that is used on an invoice cannot be deleted (409); deactivate it instead (`POST .../{id}/deactivate`). Inactive ones cannot be put on new drafts.
 - Errors are returned as ProblemDetails (RFC 9457).
+- `POST /api/v1/invoices/{id}/payments` requires an `Idempotency-Key` header (e.g. a new UUID per payment). Retrying with the same key and body returns the original payment with `Idempotent-Replayed: true`; the same key with a different body returns 422. The key is saved in the same transaction as the payment, so concurrent retries still record one payment.
+- Each payment gets a receipt number (`RC-yyyyMM-0001`) from the same sequence mechanism as invoices. An invoice becomes `Paid` when the balance reaches zero.
+- Only issued invoices without payments can be voided; a void invoice keeps its document number.
+- The MongoDB audit log (`GET /api/v1/invoices/{id}/audit`) is written after the SQL transaction commits and is best effort: if MongoDB is down the request still succeeds and the failure is logged. An outbox would make it guaranteed.
 - Routes are versioned under `/api/v1/` and every list endpoint is paged.
 - Secrets come from environment variables or `dotnet user-secrets`, never from committed files.
 
@@ -97,6 +101,6 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - [x] Customers and products (CRUD, validation, paging, ProblemDetails)
 - [x] Draft invoices (VAT 7% inclusive/exclusive, withholding tax, line discounts)
 - [x] Issuing and document numbering (`DocumentSequence`, concurrency)
-- [ ] Payments with `Idempotency-Key`, voiding, MongoDB audit log
+- [x] Payments with `Idempotency-Key`, voiding, MongoDB audit log
 - [ ] Seed data and `.http` samples
 - [ ] AWS deployment

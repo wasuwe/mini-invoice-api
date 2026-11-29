@@ -1,3 +1,5 @@
+using FluentValidation;
+using MiniInvoice.Application.Common;
 using MiniInvoice.Domain.Invoices;
 
 namespace MiniInvoice.Application.Invoices;
@@ -52,8 +54,12 @@ public sealed record InvoiceResponse(
     decimal Total,
     decimal WithholdingTaxAmount,
     decimal AmountDue,
+    decimal AmountPaid,
+    decimal Balance,
     DateOnly? IssueDate,
     DateTimeOffset? IssuedAt,
+    DateTimeOffset? VoidedAt,
+    string? VoidReason,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
@@ -78,8 +84,12 @@ public sealed record InvoiceResponse(
         i.Total,
         i.WithholdingTaxAmount,
         i.AmountDue,
+        i.AmountPaid,
+        i.Balance,
         i.IssueDate,
         i.IssuedAt,
+        i.VoidedAt,
+        i.VoidReason,
         i.CreatedAt,
         i.UpdatedAt);
 }
@@ -93,10 +103,26 @@ public sealed record InvoiceSummaryResponse(
     string CustomerName,
     decimal Total,
     decimal AmountDue,
+    decimal Balance,
     DateOnly? IssueDate,
     DateOnly? DueDate,
     DateTimeOffset CreatedAt)
 {
     public static InvoiceSummaryResponse From(Invoice i) =>
-        new(i.Id, i.Status, i.DocumentNumber, i.CustomerId, i.CustomerName, i.Total, i.AmountDue, i.IssueDate, i.DueDate, i.CreatedAt);
+        new(i.Id, i.Status, i.DocumentNumber, i.CustomerId, i.CustomerName, i.Total, i.AmountDue, i.Balance, i.IssueDate, i.DueDate, i.CreatedAt);
+}
+
+public sealed record VoidInvoiceRequest(string Reason);
+
+public sealed class VoidInvoiceRequestValidator : AbstractValidator<VoidInvoiceRequest>
+{
+    public VoidInvoiceRequestValidator()
+    {
+        RuleFor(r => r.Reason).NotEmpty().MaximumLength(Invoice.VoidReasonMaxLength);
+    }
+}
+
+public sealed record AuditEntryResponse(string Action, DateTimeOffset At, IReadOnlyDictionary<string, string> Details)
+{
+    public static AuditEntryResponse From(AuditEntry e) => new(e.Action, e.At, e.Details);
 }

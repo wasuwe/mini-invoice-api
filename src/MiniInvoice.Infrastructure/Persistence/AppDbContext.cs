@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using MiniInvoice.Application.Common;
 using MiniInvoice.Domain.Customers;
 using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
+using MiniInvoice.Domain.Payments;
 using MiniInvoice.Domain.Products;
 
 namespace MiniInvoice.Infrastructure.Persistence;
@@ -13,6 +15,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Product> Products => Set<Product>();
 
     public DbSet<Invoice> Invoices => Set<Invoice>();
+
+    public DbSet<Payment> Payments => Set<Payment>();
+
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
 

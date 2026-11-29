@@ -18,6 +18,7 @@ public class Invoice
 {
     public const int MaxLines = 200;
     public const int NotesMaxLength = 1000;
+    public const int VoidReasonMaxLength = 500;
 
     private readonly List<InvoiceLine> _lines = [];
 
@@ -85,6 +86,16 @@ public class Invoice
     /// <summary>What the customer actually pays: total − withholding tax.</summary>
     public decimal AmountDue { get; private set; }
 
+    /// <summary>Sum of recorded payments.</summary>
+    public decimal AmountPaid { get; private set; }
+
+    /// <summary>What is still owed: amount due − amount paid.</summary>
+    public decimal Balance => AmountDue - AmountPaid;
+
+    public DateTimeOffset? VoidedAt { get; private set; }
+
+    public string? VoidReason { get; private set; }
+
     /// <summary>Tax-invoice date: the Thai local date on which the invoice was issued.</summary>
     public DateOnly? IssueDate { get; private set; }
 
@@ -135,6 +146,52 @@ public class Invoice
         DocumentNumber = documentNumber;
         IssueDate = issueDate;
         IssuedAt = now;
+        UpdatedAt = now;
+    }
+
+    /// <summary>Adds a payment to an issued invoice; it becomes <see cref="InvoiceStatus.Paid"/> once nothing is owed.</summary>
+    public void ApplyPayment(decimal amount, DateTimeOffset now)
+    {
+        if (Status != InvoiceStatus.Issued)
+        {
+            throw new InvalidOperationException($"Invoice is {Status}; payments can only be recorded on issued invoices.");
+        }
+
+        if (amount <= 0 || amount > Balance)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amount), amount, $"Amount must be between 0.01 and the balance {Balance}.");
+        }
+
+        AmountPaid += amount;
+        if (Balance == 0)
+        {
+            Status = InvoiceStatus.Paid;
+        }
+
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Cancels an issued invoice that has no payments. The document number stays on the void
+    /// invoice so the numbering has no gaps.
+    /// </summary>
+    public void Void(string reason, DateTimeOffset now)
+    {
+        if (Status != InvoiceStatus.Issued)
+        {
+            throw new InvalidOperationException($"Invoice is {Status}; only issued invoices can be voided.");
+        }
+
+        if (AmountPaid != 0)
+        {
+            throw new InvalidOperationException("Invoice has payments and cannot be voided.");
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        Status = InvoiceStatus.Void;
+        VoidReason = reason.Trim();
+        VoidedAt = now;
         UpdatedAt = now;
     }
 
