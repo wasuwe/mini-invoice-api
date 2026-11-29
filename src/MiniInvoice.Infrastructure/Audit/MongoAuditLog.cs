@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using MiniInvoice.Application.Common;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
@@ -6,54 +5,41 @@ using MongoDB.Driver;
 
 namespace MiniInvoice.Infrastructure.Audit;
 
-/// <summary>Audit trail in the MongoDB collection <c>audit_log</c>.</summary>
-internal sealed class MongoAuditLog(IMongoDatabase database, ILogger<MongoAuditLog> logger) : IAuditLog
+/// <summary>
+/// Shape of the MongoDB audit collection <c>audit_log</c>: its document type and indexes.
+/// Reads and writes go through <see cref="MongoAuditStore"/>.
+/// </summary>
+internal static class MongoAuditLog
 {
     public const string CollectionName = "audit_log";
 
-    private IMongoCollection<AuditDocument> Collection => database.GetCollection<AuditDocument>(CollectionName);
+    public static IMongoCollection<AuditDocument> Collection(IMongoDatabase database) =>
+        database.GetCollection<AuditDocument>(CollectionName);
 
-    public async Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            await Collection.InsertOneAsync(AuditDocument.From(entry), cancellationToken: cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // The SQL change is already committed; losing an audit entry must not turn it into an error.
-            logger.LogError(ex, "Failed to write audit entry {Action} for {EntityType} {EntityId}",
-                entry.Action, entry.EntityType, entry.EntityId);
-        }
-    }
-
-    public async Task<PagedResult<AuditEntry>> ListAsync(
-        string entityType, string entityId, PageQuery query, CancellationToken cancellationToken = default)
-    {
-        var filter = Builders<AuditDocument>.Filter.Where(d => d.EntityType == entityType && d.EntityId == entityId);
-
-        var total = await Collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
-        var docs = await Collection.Find(filter)
-            .SortBy(d => d.At).ThenBy(d => d.Id)
-            .Skip(query.Skip).Limit(query.PageSize)
-            .ToListAsync(cancellationToken);
-
-        return new PagedResult<AuditEntry>(docs.Select(d => d.ToEntry()).ToList(), query.Page, query.PageSize, (int)total);
-    }
-
-    /// <summary>Creates the index used by <see cref="ListAsync"/>. Safe to call repeatedly.</summary>
+    /// <summary>Indexes for reads and for idempotent inserts. Safe to call repeatedly.</summary>
     public static Task EnsureIndexesAsync(IMongoDatabase database, CancellationToken cancellationToken = default) =>
-        database.GetCollection<AuditDocument>(CollectionName).Indexes.CreateOneAsync(
+        Collection(database).Indexes.CreateManyAsync(
+        [
             new CreateIndexModel<AuditDocument>(
                 Builders<AuditDocument>.IndexKeys.Ascending(d => d.EntityType).Ascending(d => d.EntityId).Ascending(d => d.At),
                 new CreateIndexOptions { Name = "entity_at" }),
-            cancellationToken: cancellationToken);
+
+            // Sparse: entries written before the outbox existed have no messageId.
+            new CreateIndexModel<AuditDocument>(
+                Builders<AuditDocument>.IndexKeys.Ascending(d => d.MessageId),
+                new CreateIndexOptions { Name = "message_id", Unique = true, Sparse = true }),
+        ], cancellationToken);
 
     // Ids are stored as strings and times as UTC dates so the documents read naturally in mongosh.
     internal sealed class AuditDocument
     {
         [BsonId]
         public ObjectId Id { get; set; }
+
+        /// <summary>Id of the outbox message this came from; makes re-sending harmless.</summary>
+        [BsonElement("messageId")]
+        [BsonIgnoreIfNull]
+        public string? MessageId { get; set; }
 
         [BsonElement("entityType")]
         public string EntityType { get; set; } = string.Empty;
@@ -71,15 +57,20 @@ internal sealed class MongoAuditLog(IMongoDatabase database, ILogger<MongoAuditL
         [BsonElement("details")]
         public Dictionary<string, string> Details { get; set; } = [];
 
-        public static AuditDocument From(AuditEntry e) => new()
+        public static AuditDocument From(AuditOutboxMessage m)
         {
-            Id = ObjectId.GenerateNewId(),
-            EntityType = e.EntityType,
-            EntityId = e.EntityId,
-            Action = e.Action,
-            At = e.At.UtcDateTime,
-            Details = new Dictionary<string, string>(e.Details),
-        };
+            var entry = m.ToEntry();
+            return new AuditDocument
+            {
+                Id = ObjectId.GenerateNewId(),
+                MessageId = m.Id.ToString(),
+                EntityType = entry.EntityType,
+                EntityId = entry.EntityId,
+                Action = entry.Action,
+                At = entry.At.UtcDateTime,
+                Details = new Dictionary<string, string>(entry.Details),
+            };
+        }
 
         public AuditEntry ToEntry() =>
             new(EntityType, EntityId, Action, new DateTimeOffset(DateTime.SpecifyKind(At, DateTimeKind.Utc)), Details);

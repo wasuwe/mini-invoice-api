@@ -42,8 +42,8 @@ public sealed class InvoiceService(
             customer, request.VatMode, request.WithholdingTaxRate, request.DueDate, request.Notes, lines, clock.GetUtcNow());
 
         invoices.Add(invoice);
+        Audit(invoice, "DraftCreated");
         await unitOfWork.SaveChangesAsync(ct);
-        await AuditAsync(invoice, "DraftCreated", ct);
         return InvoiceResponse.From(invoice);
     }
 
@@ -55,8 +55,8 @@ public sealed class InvoiceService(
         invoice.UpdateDraft(
             customer, request.VatMode, request.WithholdingTaxRate, request.DueDate, request.Notes, lines, clock.GetUtcNow());
 
+        Audit(invoice, "DraftUpdated");
         await unitOfWork.SaveChangesAsync(ct);
-        await AuditAsync(invoice, "DraftUpdated", ct);
         return InvoiceResponse.From(invoice);
     }
 
@@ -65,8 +65,8 @@ public sealed class InvoiceService(
     {
         var invoice = await FindDraftOrThrowAsync(id, ct);
         invoices.Remove(invoice);
+        Audit(invoice, "DraftDeleted");
         await unitOfWork.SaveChangesAsync(ct);
-        await AuditAsync(invoice, "DraftDeleted", ct);
     }
 
     /// <summary>
@@ -96,8 +96,8 @@ public sealed class InvoiceService(
         }
 
         invoice.Void(request.Reason, clock.GetUtcNow());
+        Audit(invoice, "Voided", ("reason", invoice.VoidReason));
         await unitOfWork.SaveChangesAsync(ct);
-        await AuditAsync(invoice, "Voided", ct, ("reason", invoice.VoidReason));
         return InvoiceResponse.From(invoice);
     }
 
@@ -110,7 +110,7 @@ public sealed class InvoiceService(
 
     private const string AuditEntityType = "Invoice";
 
-    private Task AuditAsync(Invoice invoice, string action, CancellationToken ct, params (string Key, string? Value)[] extra)
+    private void Audit(Invoice invoice, string action, params (string Key, string? Value)[] extra)
     {
         var details = new Dictionary<string, string>
         {
@@ -132,7 +132,7 @@ public sealed class InvoiceService(
             }
         }
 
-        return audit.WriteAsync(new AuditEntry(AuditEntityType, invoice.Id.ToString(), action, clock.GetUtcNow(), details), ct);
+        audit.Record(new AuditEntry(AuditEntityType, invoice.Id.ToString(), action, clock.GetUtcNow(), details));
     }
 
     /// <summary>
@@ -157,10 +157,10 @@ public sealed class InvoiceService(
             invoice = await FindDraftOrThrowAsync(id, txCt);
             var number = await documentNumbers.NextAsync(DocumentType.Invoice, now, txCt);
             invoice.Issue(number, now);
+            Audit(invoice, "Issued");
             await unitOfWork.SaveChangesAsync(txCt);
         }, ct);
 
-        await AuditAsync(invoice, "Issued", ct);
         return InvoiceResponse.From(invoice);
     }
 

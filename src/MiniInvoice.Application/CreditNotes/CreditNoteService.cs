@@ -90,16 +90,15 @@ public sealed class CreditNoteService(
             creditNote = new CreditNote(invoice, number, request.Amount, request.Reason, now);
             invoice.ApplyCredit(creditNote.Amount, now);
             creditNotes.Add(creditNote);
+            audit.Record(new AuditEntry("Invoice", invoiceId.ToString(), "CreditNoteIssued", now, new Dictionary<string, string>
+            {
+                ["creditNoteNumber"] = creditNote.DocumentNumber,
+                ["amount"] = creditNote.Amount.ToString(CultureInfo.InvariantCulture),
+                ["reason"] = creditNote.Reason,
+            }));
 
             await unitOfWork.SaveChangesAsync(txCt);
         }, ct);
-
-        await audit.WriteAsync(new AuditEntry("Invoice", invoiceId.ToString(), "CreditNoteIssued", now, new Dictionary<string, string>
-        {
-            ["creditNoteNumber"] = creditNote.DocumentNumber,
-            ["amount"] = creditNote.Amount.ToString(CultureInfo.InvariantCulture),
-            ["reason"] = creditNote.Reason,
-        }), ct);
 
         return CreditNoteResponse.From(creditNote);
     }

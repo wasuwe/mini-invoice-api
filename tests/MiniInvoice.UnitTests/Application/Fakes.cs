@@ -140,11 +140,7 @@ internal sealed class FakeAuditLog : IAuditLog
 {
     public List<AuditEntry> Entries { get; } = [];
 
-    public Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
-    {
-        Entries.Add(entry);
-        return Task.CompletedTask;
-    }
+    public void Record(AuditEntry entry) => Entries.Add(entry);
 
     public Task<PagedResult<AuditEntry>> ListAsync(string entityType, string entityId, PageQuery query, CancellationToken cancellationToken = default) =>
         Task.FromResult(FakeCustomers.Paged(Entries.Where(e => e.EntityType == entityType && e.EntityId == entityId).ToList(), query));
