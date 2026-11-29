@@ -1,0 +1,21 @@
+using MiniInvoice.Application.Common;
+using MiniInvoice.Domain.Invoices;
+
+namespace MiniInvoice.Application.Invoices;
+
+public interface IInvoiceRepository
+{
+    /// <summary>Loads the invoice with its lines, tracked for update.</summary>
+    Task<Invoice?> FindAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Newest first; <see cref="PageQuery.Search"/> matches customer name or document number.</summary>
+    Task<PagedResult<Invoice>> ListAsync(PageQuery query, CancellationToken cancellationToken = default);
+
+    Task<bool> AnyForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default);
+
+    Task<bool> AnyForProductAsync(Guid productId, CancellationToken cancellationToken = default);
+
+    void Add(Invoice invoice);
+
+    void Remove(Invoice invoice);
+}
