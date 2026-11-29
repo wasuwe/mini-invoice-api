@@ -165,6 +165,25 @@ public abstract class DemoModeTests<TFactory>(TFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task Dashboard_and_customer_statement_add_up()
+    {
+        var dashboard = await _client.GetFromJsonAsync<JsonElement>("/api/v1/dashboard", Json);
+        var outstanding = dashboard.GetProperty("outstanding").GetProperty("amount").GetDecimal();
+        var agingTotal = dashboard.GetProperty("aging").EnumerateArray().Sum(b => b.GetProperty("amount").GetDecimal());
+        outstanding.Should().BeGreaterThan(0, "the sample data has open invoices");
+        agingTotal.Should().Be(outstanding);
+        dashboard.GetProperty("monthlySales").GetArrayLength().Should().Be(6);
+
+        // Sample customer นายสมชาย: one invoice of 26,536.00, 10,000.00 paid.
+        var somchai = (await _client.GetFromJsonAsync<JsonElement>("/api/v1/customers?search=3100100012349", Json))
+            .GetProperty("items")[0].GetProperty("id").GetGuid();
+        var statement = await _client.GetFromJsonAsync<JsonElement>($"/api/v1/customers/{somchai}/statement", Json);
+        statement.GetProperty("closingBalance").GetDecimal().Should().Be(16536m);
+        statement.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("type").GetString())
+            .Should().Equal("Invoice", "Payment");
+    }
+
+    [Fact]
     public async Task Concurrent_payments_with_different_keys_never_overpay()
     {
         var customerId = await CreateCustomerAsync();

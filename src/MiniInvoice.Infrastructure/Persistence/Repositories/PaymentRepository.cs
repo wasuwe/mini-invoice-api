@@ -17,6 +17,9 @@ internal sealed class PaymentRepository(AppDbContext db) : IPaymentRepository
             .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
             .ToPagedResultAsync(query, cancellationToken);
 
+    public async Task<IReadOnlyList<Payment>> ListForInvoicesAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken = default) =>
+        await db.Payments.AsNoTracking().Where(p => invoiceIds.Contains(p.InvoiceId)).ToListAsync(cancellationToken);
+
     public void Add(Payment payment) => db.Payments.Add(payment);
 }
 

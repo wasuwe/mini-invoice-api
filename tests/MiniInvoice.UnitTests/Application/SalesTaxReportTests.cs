@@ -72,17 +72,4 @@ public class SalesTaxReportTests
         text.Should().Contain("\"'=HYPERLINK(\"\"x\"\"), Co.\"");
         text.Should().Contain("1000.00,70.00");
     }
-
-    private sealed class FakeCreditNotes : ICreditNoteRepository
-    {
-        public List<CreditNote> Items { get; } = [];
-
-        public Task<PagedResult<CreditNote>> ListForInvoiceAsync(Guid invoiceId, PageQuery query, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new PagedResult<CreditNote>(Items.Where(c => c.InvoiceId == invoiceId).ToList(), 1, 100, Items.Count));
-
-        public Task<IReadOnlyList<CreditNote>> ListIssuedBetweenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<CreditNote>>(Items.Where(c => c.IssueDate >= from && c.IssueDate <= to).ToList());
-
-        public void Add(CreditNote creditNote) => Items.Add(creditNote);
-    }
 }

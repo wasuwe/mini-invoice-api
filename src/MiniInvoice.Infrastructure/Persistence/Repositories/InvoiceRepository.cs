@@ -34,6 +34,16 @@ internal sealed class InvoiceRepository(AppDbContext db) : IInvoiceRepository
     public async Task<IReadOnlyList<Invoice>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
         await db.Invoices.AsNoTracking().Where(i => ids.Contains(i.Id)).ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Invoice>> ListForDashboardAsync(DateOnly issuedFrom, CancellationToken cancellationToken = default) =>
+        await db.Invoices.AsNoTracking()
+            .Where(i => i.Status == InvoiceStatus.Draft || i.Status == InvoiceStatus.Issued || i.IssueDate >= issuedFrom)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Invoice>> ListNumberedForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default) =>
+        await db.Invoices.AsNoTracking()
+            .Where(i => i.CustomerId == customerId && i.DocumentNumber != null)
+            .ToListAsync(cancellationToken);
+
     public Task<bool> AnyForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default) =>
         db.Invoices.AnyAsync(i => i.CustomerId == customerId, cancellationToken);
 
