@@ -1,0 +1,99 @@
+# Mini Invoice API
+
+[![CI](https://github.com/wasuwe/mini-invoice-api/actions/workflows/ci.yml/badge.svg)](https://github.com/wasuwe/mini-invoice-api/actions/workflows/ci.yml)
+
+A small invoicing API built with ASP.NET Core (.NET 10). Transactional data lives in SQL Server; the document audit trail lives in MongoDB.
+
+## Quick start
+
+Requirements: Docker Desktop.
+
+```bash
+git clone https://github.com/wasuwe/mini-invoice-api.git
+cd mini-invoice-api
+docker compose up --build
+```
+
+Then open:
+
+| URL | What |
+| --- | --- |
+| http://localhost:8080/swagger | Swagger UI |
+| http://localhost:8080/health/live | Liveness (process is up) |
+| http://localhost:8080/health/ready | Readiness (SQL Server + MongoDB reachable) |
+
+The database schema is created automatically by EF Core migrations on startup. The SQL Server password in `docker-compose.yml` is a local-only default; copy `.env.example` to `.env` to change it.
+
+## Running locally without the API container
+
+```bash
+docker compose up -d sqlserver mongo
+
+cd src/MiniInvoice.Api
+dotnet user-secrets init
+dotnet user-secrets set "ConnectionStrings:SqlServer" "Server=localhost,1433;Database=MiniInvoice;User Id=sa;Password=Local_Dev_Passw0rd!;TrustServerCertificate=True"
+dotnet user-secrets set "Mongo:ConnectionString" "mongodb://localhost:27017"
+dotnet run
+```
+
+## Tests
+
+```bash
+dotnet test                                   # everything
+dotnet test tests/MiniInvoice.UnitTests       # no Docker needed
+dotnet test tests/MiniInvoice.IntegrationTests  # needs Docker (Testcontainers)
+```
+
+Integration tests start real SQL Server and MongoDB containers with Testcontainers instead of using an in-memory provider, so SQL behaviour (transactions, `rowversion`, constraints) is tested for real.
+
+## Architecture
+
+```
+Api ──calls──▶ Application ──uses──▶ Domain
+                    ▲
+                    │ implements interfaces
+             Infrastructure
+               │        │
+          SQL Server   MongoDB
+```
+
+| Project | Responsibility |
+| --- | --- |
+| `MiniInvoice.Domain` | Entities, enums and business rules (VAT, document status). No data-access dependencies. |
+| `MiniInvoice.Application` | Use-case services, DTOs, validators and the interfaces Infrastructure implements. |
+| `MiniInvoice.Infrastructure` | EF Core `DbContext`, migrations, MongoDB audit log. |
+| `MiniInvoice.Api` | Controllers, middleware, startup. |
+
+The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/LayerDependencyTests.cs`.
+
+## Tech stack
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Runtime | .NET 10 (LTS) | Current long-term support release. |
+| Web | ASP.NET Core Web API (controllers) | Familiar, explicit routing and filters. |
+| Primary database | SQL Server 2022 | Invoices need ACID transactions. |
+| ORM | EF Core 10 + migrations | Schema versioning and optimistic concurrency via `rowversion`. |
+| Audit store | MongoDB 7 | Audit entries have a flexible shape. |
+| Validation | FluentValidation | Rules live outside controllers and are unit-testable. |
+| Logging | Serilog (JSON to console) | Structured logs. |
+| Tests | xUnit, FluentAssertions, Testcontainers | Fast unit tests plus integration tests on real databases. |
+
+## Conventions
+
+- Money is `decimal` in C# and `decimal(18,2)` in SQL; rounding is `MidpointRounding.AwayFromZero` per line, then summed.
+- Times are stored in UTC as `DateTimeOffset`; document-number months follow Thai local time (UTC+7).
+- Document numbers are assigned when a document is issued, not when the draft is created.
+- Errors are returned as ProblemDetails (RFC 9457).
+- Routes are versioned under `/api/v1/` and every list endpoint is paged.
+- Secrets come from environment variables or `dotnet user-secrets`, never from committed files.
+
+## Roadmap
+
+- [x] Project skeleton, Docker Compose, health checks, CI
+- [ ] Customers and products (CRUD, validation, paging, ProblemDetails)
+- [ ] Draft invoices (VAT 7% inclusive/exclusive, withholding tax, line discounts)
+- [ ] Issuing and document numbering (`DocumentSequence`, concurrency)
+- [ ] Payments with `Idempotency-Key`, voiding, MongoDB audit log
+- [ ] Seed data and `.http` samples
+- [ ] AWS deployment
