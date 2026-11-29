@@ -18,13 +18,6 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var sqlConnectionString = configuration.GetConnectionString("SqlServer")
-            ?? throw new InvalidOperationException("Connection string 'SqlServer' is not configured.");
-
-        services.AddDbContext<AppDbContext>(options => options.UseSqlServer(
-            sqlConnectionString,
-            sql => sql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
-
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<ICustomerRepository, CustomerRepository>();
         services.AddScoped<IProductRepository, ProductRepository>();
@@ -32,6 +25,51 @@ public static class DependencyInjection
         services.AddScoped<IDocumentNumberGenerator, DocumentNumberGenerator>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
+
+        var demo = configuration.GetSection(DemoModeOptions.SectionName).Get<DemoModeOptions>() ?? new DemoModeOptions();
+        services.AddSingleton(demo);
+
+        if (demo.Enabled)
+        {
+            AddDemoStores(services, demo);
+        }
+        else
+        {
+            AddProductionStores(services, configuration);
+        }
+
+        return services;
+    }
+
+    /// <summary>SQLite file + in-memory audit log: no external services needed.</summary>
+    private static void AddDemoStores(IServiceCollection services, DemoModeOptions demo)
+    {
+        // Default Timeout is also the SQLite busy timeout, so concurrent writers wait instead of failing.
+        services.AddDbContext<AppDbContext>(options =>
+            options.UseSqlite($"Data Source={demo.ResolveDatabasePath()};Default Timeout=30"));
+        services.AddSingleton<IAuditLog, InMemoryAuditLog>();
+    }
+
+    /// <summary>SQL Server + MongoDB.</summary>
+    private static void AddProductionStores(IServiceCollection services, IConfiguration configuration)
+    {
+        // Empty counts as missing: appsettings.json ships "" so a forgotten environment variable
+        // (e.g. on Vercel) fails here with a clear message instead of later inside a health check.
+        var sqlConnectionString = configuration.GetConnectionString("SqlServer");
+        if (string.IsNullOrWhiteSpace(sqlConnectionString))
+        {
+            throw new InvalidOperationException(
+                "Connection string 'SqlServer' is not configured. Set ConnectionStrings__SqlServer.");
+        }
+
+        services.AddDbContext<AppDbContext>(options => options.UseSqlServer(
+            sqlConnectionString,
+            sql => sql
+                .MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)
+                // Retries transient errors such as Azure SQL serverless resuming from auto-pause
+                // (error 40613), which can take up to about a minute.
+                .EnableRetryOnFailure(maxRetryCount: 6, maxRetryDelay: TimeSpan.FromSeconds(20), errorNumbersToAdd: null)));
+
         services.AddSingleton<IAuditLog, MongoAuditLog>();
 
         services.AddOptions<MongoOptions>()
@@ -45,7 +83,5 @@ public static class DependencyInjection
         services.AddSingleton(sp =>
             sp.GetRequiredService<IMongoClient>()
               .GetDatabase(sp.GetRequiredService<IOptions<MongoOptions>>().Value.Database));
-
-        return services;
     }
 }

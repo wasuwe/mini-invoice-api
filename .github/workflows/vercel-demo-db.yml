@@ -1,0 +1,42 @@
+name: Prepare demo database
+
+# Manual only: applies EF Core migrations to the Azure SQL demo database, creates the MongoDB
+# audit index and (optionally) loads the Thai sample data. Run it once before the first Vercel
+# deploy, and again after merging a new migration.
+#
+# Repository secrets (Settings > Secrets and variables > Actions > Secrets):
+#   DEMO_SQL_CONNECTION_STRING    Azure SQL ADO.NET connection string
+#   DEMO_MONGO_CONNECTION_STRING  MongoDB Atlas mongodb+srv:// connection string
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Load sample data if the database is empty
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-database
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Migrate${{ inputs.seed && ' and seed' || '' }}
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          ConnectionStrings__SqlServer: ${{ secrets.DEMO_SQL_CONNECTION_STRING }}
+          Mongo__ConnectionString: ${{ secrets.DEMO_MONGO_CONNECTION_STRING }}
+          Mongo__Database: mini_invoice
+          SEED_FLAG: ${{ inputs.seed && '--seed' || '' }}
+        run: dotnet run --project src/MiniInvoice.Api -c Release -- --migrate $SEED_FLAG

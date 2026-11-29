@@ -148,6 +148,8 @@ public sealed class InvoiceService(
 
         await unitOfWork.ExecuteInTransactionAsync(async txCt =>
         {
+            // Reloaded on every attempt: a retried transaction must not reuse a half-issued copy.
+            invoice = await FindDraftOrThrowAsync(id, txCt);
             var number = await documentNumbers.NextAsync(DocumentType.Invoice, now, txCt);
             invoice.Issue(number, now);
             await unitOfWork.SaveChangesAsync(txCt);
