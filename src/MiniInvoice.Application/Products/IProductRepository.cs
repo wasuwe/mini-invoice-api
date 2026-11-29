@@ -7,6 +7,8 @@ public interface IProductRepository
 {
     Task<Product?> FindAsync(Guid id, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Product>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+
     /// <summary>True when another product (not <paramref name="excludeId"/>) already uses <paramref name="sku"/>.</summary>
     Task<bool> SkuExistsAsync(string sku, Guid? excludeId, CancellationToken cancellationToken = default);
 

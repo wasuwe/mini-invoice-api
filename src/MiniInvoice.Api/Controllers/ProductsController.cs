@@ -40,12 +40,27 @@ public sealed class ProductsController(ProductService products) : ControllerBase
     public Task<ProductResponse> Update(Guid id, ProductRequest request, CancellationToken ct) =>
         products.UpdateAsync(id, request, ct);
 
+    /// <summary>Deletes a product that no invoice uses. Returns 409 once invoices reference it; deactivate it instead.</summary>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await products.DeleteAsync(id, ct);
         return NoContent();
     }
+
+    /// <summary>Hides the product from new invoices. Existing invoices keep their copied details.</summary>
+    [HttpPost("{id:guid}/deactivate")]
+    [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<ProductResponse> Deactivate(Guid id, CancellationToken ct) =>
+        products.SetActiveAsync(id, isActive: false, ct);
+
+    [HttpPost("{id:guid}/activate")]
+    [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<ProductResponse> Activate(Guid id, CancellationToken ct) =>
+        products.SetActiveAsync(id, isActive: true, ct);
 }

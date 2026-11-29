@@ -40,12 +40,27 @@ public sealed class CustomersController(CustomerService customers) : ControllerB
     public Task<CustomerResponse> Update(Guid id, CustomerRequest request, CancellationToken ct) =>
         customers.UpdateAsync(id, request, ct);
 
+    /// <summary>Deletes a customer that no invoice uses. Returns 409 once invoices reference it; deactivate it instead.</summary>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await customers.DeleteAsync(id, ct);
         return NoContent();
     }
+
+    /// <summary>Hides the customer from new invoices. Existing invoices keep their copied details.</summary>
+    [HttpPost("{id:guid}/deactivate")]
+    [ProducesResponseType<CustomerResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<CustomerResponse> Deactivate(Guid id, CancellationToken ct) =>
+        customers.SetActiveAsync(id, isActive: false, ct);
+
+    [HttpPost("{id:guid}/activate")]
+    [ProducesResponseType<CustomerResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<CustomerResponse> Activate(Guid id, CancellationToken ct) =>
+        customers.SetActiveAsync(id, isActive: true, ct);
 }

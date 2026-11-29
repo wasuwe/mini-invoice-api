@@ -10,6 +10,9 @@ internal sealed class ProductRepository(AppDbContext db) : IProductRepository
     public Task<Product?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Products.FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Product>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        await db.Products.Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken);
+
     public Task<bool> SkuExistsAsync(string sku, Guid? excludeId, CancellationToken cancellationToken = default) =>
         db.Products.AnyAsync(p => p.Sku == sku && (excludeId == null || p.Id != excludeId), cancellationToken);
 

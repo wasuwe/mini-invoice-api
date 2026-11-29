@@ -19,9 +19,10 @@ public sealed record CustomerResponse(
     string? Address,
     string? Email,
     string? Phone,
+    bool IsActive,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
     public static CustomerResponse From(Customer c) =>
-        new(c.Id, c.Name, c.TaxId, c.BranchCode, c.Address, c.Email, c.Phone, c.CreatedAt, c.UpdatedAt);
+        new(c.Id, c.Name, c.TaxId, c.BranchCode, c.Address, c.Email, c.Phone, c.IsActive, c.CreatedAt, c.UpdatedAt);
 }

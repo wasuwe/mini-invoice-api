@@ -29,9 +29,18 @@ public class Product
     /// <summary>Price per unit before VAT, in baht.</summary>
     public decimal UnitPrice { get; private set; }
 
+    /// <summary>Inactive products stay on past invoices but cannot be added to new lines.</summary>
+    public bool IsActive { get; private set; } = true;
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
+
+    public void SetActive(bool isActive, DateTimeOffset now)
+    {
+        IsActive = isActive;
+        UpdatedAt = now;
+    }
 
     /// <summary>SKUs are compared and stored trimmed and upper-case, so "ab-1" and "AB-1" are the same product.</summary>
     public static string NormalizeSku(string sku) => sku.Trim().ToUpperInvariant();

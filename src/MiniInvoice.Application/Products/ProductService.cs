@@ -1,11 +1,13 @@
 using FluentValidation;
 using MiniInvoice.Application.Common;
+using MiniInvoice.Application.Invoices;
 using MiniInvoice.Domain.Products;
 
 namespace MiniInvoice.Application.Products;
 
 public sealed class ProductService(
     IProductRepository products,
+    IInvoiceRepository invoices,
     IUnitOfWork unitOfWork,
     IValidator<ProductRequest> validator,
     IValidator<PageQuery> pageValidator,
@@ -47,11 +49,30 @@ public sealed class ProductService(
         return ProductResponse.From(product);
     }
 
+    /// <summary>
+    /// Deletes a product that no invoice uses yet. Once invoices reference it, deleting is
+    /// refused with a conflict and the product should be deactivated instead.
+    /// </summary>
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
         var product = await FindOrThrowAsync(id, ct);
+        if (await invoices.AnyForProductAsync(id, ct))
+        {
+            throw new ConflictException(
+                $"Product {id} is used by invoices and cannot be deleted. Deactivate it instead.");
+        }
+
         products.Remove(product);
         await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Turns the product on or off for new invoices. Existing invoices are unaffected.</summary>
+    public async Task<ProductResponse> SetActiveAsync(Guid id, bool isActive, CancellationToken ct = default)
+    {
+        var product = await FindOrThrowAsync(id, ct);
+        product.SetActive(isActive, clock.GetUtcNow());
+        await unitOfWork.SaveChangesAsync(ct);
+        return ProductResponse.From(product);
     }
 
     private async Task<Product> FindOrThrowAsync(Guid id, CancellationToken ct) =>

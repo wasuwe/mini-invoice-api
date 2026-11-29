@@ -11,9 +11,10 @@ public sealed record ProductResponse(
     string Name,
     string Unit,
     decimal UnitPrice,
+    bool IsActive,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
     public static ProductResponse From(Product p) =>
-        new(p.Id, p.Sku, p.Name, p.Unit, p.UnitPrice, p.CreatedAt, p.UpdatedAt);
+        new(p.Id, p.Sku, p.Name, p.Unit, p.UnitPrice, p.IsActive, p.CreatedAt, p.UpdatedAt);
 }
