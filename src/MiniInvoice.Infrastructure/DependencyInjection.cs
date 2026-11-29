@@ -23,7 +23,11 @@ public static class DependencyInjection
 
         services.AddDbContext<AppDbContext>(options => options.UseSqlServer(
             sqlConnectionString,
-            sql => sql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)));
+            sql => sql
+                .MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)
+                // Retries transient errors such as Azure SQL serverless resuming from auto-pause
+                // (error 40613), which can take up to about a minute.
+                .EnableRetryOnFailure(maxRetryCount: 6, maxRetryDelay: TimeSpan.FromSeconds(20), errorNumbersToAdd: null)));
 
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<ICustomerRepository, CustomerRepository>();
