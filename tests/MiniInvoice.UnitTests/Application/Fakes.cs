@@ -99,6 +99,12 @@ internal sealed class FakeInvoices : IInvoiceRepository
     public Task<bool> AnyForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.Any(i => i.CustomerId == customerId));
 
+    public Task<IReadOnlyList<Invoice>> ListIssuedBetweenAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(Items.Where(i => i.DocumentNumber != null && i.IssueDate >= from && i.IssueDate <= to).ToList());
+
+    public Task<IReadOnlyList<Invoice>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(Items.Where(i => ids.Contains(i.Id)).ToList());
+
     public Task<bool> AnyForProductAsync(Guid productId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Items.Any(i => i.Lines.Any(l => l.ProductId == productId)));
 
@@ -134,11 +140,7 @@ internal sealed class FakeAuditLog : IAuditLog
 {
     public List<AuditEntry> Entries { get; } = [];
 
-    public Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
-    {
-        Entries.Add(entry);
-        return Task.CompletedTask;
-    }
+    public void Record(AuditEntry entry) => Entries.Add(entry);
 
     public Task<PagedResult<AuditEntry>> ListAsync(string entityType, string entityId, PageQuery query, CancellationToken cancellationToken = default) =>
         Task.FromResult(FakeCustomers.Paged(Entries.Where(e => e.EntityType == entityType && e.EntityId == entityId).ToList(), query));

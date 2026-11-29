@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using MiniInvoice.Application.Common;
+using MiniInvoice.Infrastructure.Audit;
+using MiniInvoice.Domain.CreditNotes;
 using MiniInvoice.Domain.Customers;
 using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
@@ -20,6 +22,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Payment> Payments => Set<Payment>();
 
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+
+    public DbSet<CreditNote> CreditNotes => Set<CreditNote>();
+
+    public DbSet<AuditOutboxMessage> AuditOutbox => Set<AuditOutboxMessage>();
 
     public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MiniInvoice.Application.Common;
+using MiniInvoice.Application.CreditNotes;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
@@ -26,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<IDocumentNumberGenerator, DocumentNumberGenerator>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
+        services.AddScoped<ICreditNoteRepository, CreditNoteRepository>();
 
         services.AddOptions<SellerOptions>().Bind(configuration.GetSection(SellerOptions.SectionName));
         services.AddSingleton<IInvoiceDocumentRenderer, QuestPdfInvoiceRenderer>();
@@ -51,7 +53,8 @@ public static class DependencyInjection
         // Default Timeout is also the SQLite busy timeout, so concurrent writers wait instead of failing.
         services.AddDbContext<AppDbContext>(options =>
             options.UseSqlite($"Data Source={demo.ResolveDatabasePath()};Default Timeout=30"));
-        services.AddSingleton<IAuditLog, InMemoryAuditLog>();
+        // The outbox table doubles as the audit store: no MongoDB in demo mode.
+        services.AddScoped<IAuditLog>(sp => new OutboxAuditLog(sp.GetRequiredService<AppDbContext>()));
     }
 
     /// <summary>SQL Server + MongoDB.</summary>
@@ -74,7 +77,11 @@ public static class DependencyInjection
                 // (error 40613), which can take up to about a minute.
                 .EnableRetryOnFailure(maxRetryCount: 6, maxRetryDelay: TimeSpan.FromSeconds(20), errorNumbersToAdd: null)));
 
-        services.AddSingleton<IAuditLog, MongoAuditLog>();
+        // Audit entries are saved to the SQL outbox with each change and copied to MongoDB in the background.
+        services.AddScoped<MongoAuditStore>();
+        services.AddScoped<IAuditLog>(sp => new OutboxAuditLog(
+            sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<MongoAuditStore>()));
+        services.AddHostedService<OutboxDispatcher>();
 
         services.AddOptions<MongoOptions>()
             .Bind(configuration.GetSection(MongoOptions.SectionName))

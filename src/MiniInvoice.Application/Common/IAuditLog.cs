@@ -9,15 +9,17 @@ public sealed record AuditEntry(
     IReadOnlyDictionary<string, string> Details);
 
 /// <summary>
-/// Append-only trail of document events (stored in MongoDB).
+/// Append-only trail of document events.
 /// </summary>
 public interface IAuditLog
 {
     /// <summary>
-    /// Best effort: called after the SQL transaction commits, and never throws. If the audit store
-    /// is down the business operation still succeeds and the failure is logged.
+    /// Stages an entry that is saved by the next <see cref="IUnitOfWork.SaveChangesAsync"/>, in the
+    /// same transaction as the change it describes (transactional outbox): if the change rolls
+    /// back, so does the entry, and once it commits the entry cannot be lost. Call it before
+    /// saving, and inside the work of <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.
     /// </summary>
-    Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default);
+    void Record(AuditEntry entry);
 
     /// <summary>Entries for one entity, oldest first.</summary>
     Task<PagedResult<AuditEntry>> ListAsync(string entityType, string entityId, PageQuery query, CancellationToken cancellationToken = default);

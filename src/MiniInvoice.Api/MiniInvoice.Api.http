@@ -123,6 +123,18 @@ GET {{api}}/invoices/{{createDraft.response.body.$.id}}
 ### Tax invoice PDF (Thai, A4). Open the response in a browser or save it.
 GET {{api}}/invoices/{{createDraft.response.body.$.id}}/pdf
 
+### Sales tax report for this month (add &format=csv for a spreadsheet)
+GET {{api}}/reports/sales-tax?period={{$datetime 'yyyyMM'}}
+
+### Credit note for part of the invoice (VAT included)
+POST {{api}}/invoices/{{createDraft.response.body.$.id}}/credit-notes
+Content-Type: application/json
+
+{
+  "amount": 1070,
+  "reason": "ลดราคาตามที่ตกลง"
+}
+
 ### Audit trail from MongoDB: DraftCreated, DraftUpdated, Issued, PaymentRecorded
 GET {{api}}/invoices/{{createDraft.response.body.$.id}}/audit
 

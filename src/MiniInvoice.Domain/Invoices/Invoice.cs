@@ -89,8 +89,18 @@ public class Invoice
     /// <summary>Sum of recorded payments.</summary>
     public decimal AmountPaid { get; private set; }
 
-    /// <summary>What is still owed: amount due − amount paid. A void invoice owes nothing.</summary>
-    public decimal Balance => Status == InvoiceStatus.Void ? 0m : AmountDue - AmountPaid;
+    /// <summary>Sum of credit notes issued against this invoice (VAT included).</summary>
+    public decimal CreditedAmount { get; private set; }
+
+    /// <summary>
+    /// What is still owed: amount due − paid − credited. Negative means the customer paid more
+    /// than the credited invoice is now worth (a refund is due). A void invoice owes nothing.
+    /// </summary>
+    /// <remarks>Withholding tax is not recalculated for credit notes.</remarks>
+    public decimal Balance => Status == InvoiceStatus.Void ? 0m : AmountDue - AmountPaid - CreditedAmount;
+
+    /// <summary>How much can still be credited: the total minus earlier credit notes.</summary>
+    public decimal CreditableAmount => Total - CreditedAmount;
 
     public DateTimeOffset? VoidedAt { get; private set; }
 
@@ -172,6 +182,31 @@ public class Invoice
     }
 
     /// <summary>
+    /// Records a credit note against an issued (or paid) invoice. Once nothing is owed the
+    /// invoice counts as settled (<see cref="InvoiceStatus.Paid"/>).
+    /// </summary>
+    public void ApplyCredit(decimal amount, DateTimeOffset now)
+    {
+        if (Status is not (InvoiceStatus.Issued or InvoiceStatus.Paid))
+        {
+            throw new InvalidOperationException($"Invoice is {Status}; credit notes need an issued invoice.");
+        }
+
+        if (amount <= 0 || amount > CreditableAmount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amount), amount, $"Amount must be between 0.01 and {CreditableAmount}.");
+        }
+
+        CreditedAmount += amount;
+        if (Balance <= 0)
+        {
+            Status = InvoiceStatus.Paid;
+        }
+
+        UpdatedAt = now;
+    }
+
+    /// <summary>
     /// Cancels an issued invoice that has no payments. The document number stays on the void
     /// invoice so the numbering has no gaps.
     /// </summary>
@@ -182,9 +217,9 @@ public class Invoice
             throw new InvalidOperationException($"Invoice is {Status}; only issued invoices can be voided.");
         }
 
-        if (AmountPaid != 0)
+        if (AmountPaid != 0 || CreditedAmount != 0)
         {
-            throw new InvalidOperationException("Invoice has payments and cannot be voided.");
+            throw new InvalidOperationException("Invoice has payments or credit notes and cannot be voided.");
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
