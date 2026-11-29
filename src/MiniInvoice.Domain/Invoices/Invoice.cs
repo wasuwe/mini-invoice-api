@@ -89,8 +89,8 @@ public class Invoice
     /// <summary>Sum of recorded payments.</summary>
     public decimal AmountPaid { get; private set; }
 
-    /// <summary>What is still owed: amount due − amount paid.</summary>
-    public decimal Balance => AmountDue - AmountPaid;
+    /// <summary>What is still owed: amount due − amount paid. A void invoice owes nothing.</summary>
+    public decimal Balance => Status == InvoiceStatus.Void ? 0m : AmountDue - AmountPaid;
 
     public DateTimeOffset? VoidedAt { get; private set; }
 

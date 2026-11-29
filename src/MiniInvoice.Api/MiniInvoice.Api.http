@@ -1,7 +1,145 @@
+# Mini Invoice API: sample requests.
+# Works with the Visual Studio / Rider HTTP client and the VS Code "REST Client" extension.
+# Run the requests in order: later ones use ids from the responses of earlier ones (# @name ...).
+# Start the stack first: docker compose up --build
+
 @baseUrl = http://localhost:8080
+@api = {{baseUrl}}/api/v1
 
 ### Liveness
 GET {{baseUrl}}/health/live
 
 ### Readiness (SQL Server + MongoDB)
 GET {{baseUrl}}/health/ready
+
+#####################################################################
+# Customers
+#####################################################################
+
+### Create a customer (branch code defaults to 00000 = head office)
+# @name createCustomer
+POST {{api}}/customers
+Content-Type: application/json
+
+{
+  "name": "บริษัท ตัวอย่าง ดิจิทัล จำกัด",
+  "taxId": "1234567890121",
+  "address": "1 ถนนสีลม แขวงสีลม เขตบางรัก กรุงเทพมหานคร 10500",
+  "email": "billing@example.co.th",
+  "phone": "02-000-0000"
+}
+
+### Invalid tax ID (wrong check digit): 400 ProblemDetails with field errors
+POST {{api}}/customers
+Content-Type: application/json
+
+{
+  "name": "Bad tax id",
+  "taxId": "1234567890122"
+}
+
+### List customers (paged, search by name or start of tax ID)
+GET {{api}}/customers?page=1&pageSize=20&search=สยาม
+
+### Get one customer
+GET {{api}}/customers/{{createCustomer.response.body.$.id}}
+
+#####################################################################
+# Products
+#####################################################################
+
+### Create a product (SKU is stored upper-case and must be unique)
+# @name createProduct
+POST {{api}}/products
+Content-Type: application/json
+
+{
+  "sku": "svc-training",
+  "name": "อบรมการใช้งานระบบ (รายวัน)",
+  "unit": "วัน",
+  "unitPrice": 15000
+}
+
+### List products
+GET {{api}}/products?search=SVC
+
+#####################################################################
+# Draft invoice -> issue -> pay
+#####################################################################
+
+### Create a draft: one product line (price copied from the product) and one free-text line.
+# VAT 7% on top, 3% withholding tax on the pre-VAT amount.
+# @name createDraft
+POST {{api}}/invoices
+Content-Type: application/json
+
+{
+  "customerId": "{{createCustomer.response.body.$.id}}",
+  "vatMode": "Exclusive",
+  "withholdingTaxRate": 3,
+  "notes": "อบรมผู้ใช้งาน 2 วัน",
+  "lines": [
+    { "productId": "{{createProduct.response.body.$.id}}", "quantity": 2, "discount": 1000 },
+    { "description": "ค่าเดินทางวิทยากร", "unit": "เที่ยว", "quantity": 1, "unitPrice": 1500 }
+  ]
+}
+
+### Replace the draft (all lines are replaced; totals are recalculated)
+PUT {{api}}/invoices/{{createDraft.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "customerId": "{{createCustomer.response.body.$.id}}",
+  "vatMode": "Inclusive",
+  "withholdingTaxRate": 3,
+  "lines": [
+    { "productId": "{{createProduct.response.body.$.id}}", "quantity": 2 }
+  ]
+}
+
+### Issue: assigns the next number for this month, e.g. INV-202611-0001
+# @name issue
+POST {{api}}/invoices/{{createDraft.response.body.$.id}}/issue
+
+### Record a partial payment. Use a fresh Idempotency-Key per payment;
+# sending this exact request again replays the first result (Idempotent-Replayed: true).
+POST {{api}}/invoices/{{createDraft.response.body.$.id}}/payments
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "amount": 10000,
+  "paidOn": "{{$datetime 'yyyy-MM-dd'}}",
+  "method": "BankTransfer",
+  "reference": "SCB-TRX-123456"
+}
+
+### Payments of the invoice
+GET {{api}}/invoices/{{createDraft.response.body.$.id}}/payments
+
+### The invoice now shows amountPaid and balance
+GET {{api}}/invoices/{{createDraft.response.body.$.id}}
+
+### Audit trail from MongoDB: DraftCreated, DraftUpdated, Issued, PaymentRecorded
+GET {{api}}/invoices/{{createDraft.response.body.$.id}}/audit
+
+### List invoices (newest first; search by customer name or document number)
+GET {{api}}/invoices?search=INV-
+
+#####################################################################
+# Void, deactivate
+#####################################################################
+
+### Void an issued invoice without payments (this one has a payment, so it returns 409)
+POST {{api}}/invoices/{{createDraft.response.body.$.id}}/void
+Content-Type: application/json
+
+{
+  "reason": "ออกใบแจ้งหนี้ผิดลูกค้า"
+}
+
+### A customer used on an invoice cannot be deleted (409)...
+DELETE {{api}}/customers/{{createCustomer.response.body.$.id}}
+
+### ...deactivate it instead; it stays on old invoices but cannot go on new drafts
+POST {{api}}/customers/{{createCustomer.response.body.$.id}}/deactivate

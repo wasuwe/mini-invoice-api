@@ -56,7 +56,7 @@ public class CustomerAndProductApiTests(ApiFactory factory)
     [Fact]
     public async Task Duplicate_customer_returns_409()
     {
-        var body = new { name = "Dup Co.", taxId = "3100100012349", branchCode = "00000" };
+        var body = new { name = "Dup Co.", taxId = "3100100098766", branchCode = "00000" };
         (await _client.PostAsJsonAsync("/api/v1/customers", body)).StatusCode.Should().Be(HttpStatusCode.Created);
 
         var second = await _client.PostAsJsonAsync("/api/v1/customers", body);

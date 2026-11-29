@@ -29,6 +29,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Mongo:ConnectionString", _mongo.GetConnectionString());
         builder.UseSetting("Mongo:Database", "mini_invoice_tests");
         builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
+        builder.UseSetting("Database:SeedSampleData", "false");
     }
 
     async Task IAsyncLifetime.DisposeAsync()

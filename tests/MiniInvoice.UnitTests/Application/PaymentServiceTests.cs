@@ -120,6 +120,7 @@ public class PaymentServiceTests
         voided.Status.Should().Be(InvoiceStatus.Void);
         voided.DocumentNumber.Should().NotBeNull();
         voided.VoidReason.Should().Be("Wrong customer");
+        voided.Balance.Should().Be(0m, "a void invoice owes nothing");
         await Payments().Invoking(p => p.RecordAsync(invoiceId, "k", new(10m, Today, PaymentMethod.Cash, null)))
             .Should().ThrowAsync<ConflictException>();
         await Invoices().Invoking(s => s.VoidAsync(invoiceId, new("again"))).Should().ThrowAsync<ConflictException>();

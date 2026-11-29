@@ -22,7 +22,9 @@ Then open:
 | http://localhost:8080/health/live | Liveness (process is up) |
 | http://localhost:8080/health/ready | Readiness (SQL Server + MongoDB reachable) |
 
-The database schema is created automatically by EF Core migrations on startup. The SQL Server password in `docker-compose.yml` is a local-only default; copy `.env.example` to `.env` to change it.
+The database schema is created automatically by EF Core migrations on startup, and an empty database is filled with Thai sample data: 4 customers, 5 products and invoices in every status (draft, issued, partly paid, paid, void). Set `SEED_SAMPLE_DATA=false` in `.env` to start empty.
+
+`src/MiniInvoice.Api/MiniInvoice.Api.http` walks through the whole flow (customer → product → draft → issue → idempotent payment → audit → void/deactivate). Open it in Visual Studio, Rider or VS Code with the REST Client extension and run the requests top to bottom. The SQL Server password in `docker-compose.yml` is a local-only default; copy `.env.example` to `.env` to change it.
 
 ## Running locally without the API container
 
@@ -102,5 +104,5 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - [x] Draft invoices (VAT 7% inclusive/exclusive, withholding tax, line discounts)
 - [x] Issuing and document numbering (`DocumentSequence`, concurrency)
 - [x] Payments with `Idempotency-Key`, voiding, MongoDB audit log
-- [ ] Seed data and `.http` samples
+- [x] Seed data and `.http` samples
 - [ ] AWS deployment
