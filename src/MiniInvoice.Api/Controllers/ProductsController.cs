@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniInvoice.Api.Security;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Products;
 
 namespace MiniInvoice.Api.Controllers;
 
 [ApiController]
+[Authorize(Policies.Read)]
 [Route("api/v1/products")]
 [Produces("application/json")]
 public sealed class ProductsController(ProductService products) : ControllerBase
@@ -22,6 +25,7 @@ public sealed class ProductsController(ProductService products) : ControllerBase
     public Task<ProductResponse> GetProduct(Guid id, CancellationToken ct) =>
         products.GetAsync(id, ct);
 
+    [Authorize(Policies.ManageProducts)]
     [HttpPost]
     [ProducesResponseType<ProductResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -32,6 +36,7 @@ public sealed class ProductsController(ProductService products) : ControllerBase
         return CreatedAtRoute(nameof(GetProduct), new { id = created.Id }, created);
     }
 
+    [Authorize(Policies.ManageProducts)]
     [HttpPut("{id:guid}")]
     [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -41,6 +46,7 @@ public sealed class ProductsController(ProductService products) : ControllerBase
         products.UpdateAsync(id, request, ct);
 
     /// <summary>Deletes a product that no invoice uses. Returns 409 once invoices reference it; deactivate it instead.</summary>
+    [Authorize(Policies.ManageProducts)]
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -52,12 +58,14 @@ public sealed class ProductsController(ProductService products) : ControllerBase
     }
 
     /// <summary>Hides the product from new invoices. Existing invoices keep their copied details.</summary>
+    [Authorize(Policies.ManageProducts)]
     [HttpPost("{id:guid}/deactivate")]
     [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public Task<ProductResponse> Deactivate(Guid id, CancellationToken ct) =>
         products.SetActiveAsync(id, isActive: false, ct);
 
+    [Authorize(Policies.ManageProducts)]
     [HttpPost("{id:guid}/activate")]
     [ProducesResponseType<ProductResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

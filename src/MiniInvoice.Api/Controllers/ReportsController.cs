@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniInvoice.Api.Security;
 using MiniInvoice.Application.Reports;
 
 namespace MiniInvoice.Api.Controllers;
 
 [ApiController]
+[Authorize(Policies.Reports)]
 [Route("api/v1/reports")]
 public sealed class ReportsController(SalesTaxReportService salesTax) : ControllerBase
 {

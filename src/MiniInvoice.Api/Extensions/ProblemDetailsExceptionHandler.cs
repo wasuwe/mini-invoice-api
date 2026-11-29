@@ -35,6 +35,12 @@ internal sealed class ProblemDetailsExceptionHandler(IProblemDetailsService prob
                 Title = "Conflict with existing data.",
                 Detail = conflict.Message,
             },
+            UnauthorizedException unauthorized => new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "Sign-in failed.",
+                Detail = unauthorized.Message,
+            },
             IdempotencyKeyReusedException reused => new ProblemDetails
             {
                 Status = StatusCodes.Status422UnprocessableEntity,
