@@ -35,7 +35,7 @@ try
             Title = "Mini Invoice API",
             Version = "v1",
             Description = builder.Configuration.GetValue<bool>("DemoMode:Enabled")
-                ? "Demo mode: sample data in a temporary SQLite database. Anything you create is reset when the server sleeps (about 5 minutes without traffic)."
+                ? "Demo mode: sample data shared by every visitor. Do not enter real data."
                 : null,
         }));
 
@@ -52,17 +52,17 @@ try
     // should not pay for a migration check, such as Vercel.
     var migrateOnly = args.Contains("--migrate");
 
-    // Demo mode: a fresh SQLite database per instance, filled with sample data on every start.
+    // Demo mode: the schema is built and sample data loaded on start (SQLite per instance, or a
+    // shared Postgres database where one instance does it under a lock).
     var demoMode = app.Configuration.GetValue<bool>("DemoMode:Enabled");
+    var migrate = migrateOnly || demoMode || app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup");
+    var seed = args.Contains("--seed") || demoMode || app.Configuration.GetValue<bool>("Database:SeedSampleData");
 
-    if (migrateOnly || demoMode || app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
+    if (migrate || seed)
     {
-        await app.Services.MigrateDatabaseAsync();
-    }
-
-    if (args.Contains("--seed") || demoMode || app.Configuration.GetValue<bool>("Database:SeedSampleData"))
-    {
-        await app.Services.SeedSampleDataAsync();
+        await app.Services.PrepareDatabaseAsync(
+            migrate,
+            seed ? (services, ct) => services.SeedSampleDataAsync(ct) : null);
     }
 
     if (migrateOnly)
