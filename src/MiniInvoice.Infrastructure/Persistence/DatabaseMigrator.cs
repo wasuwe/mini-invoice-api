@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using MiniInvoice.Infrastructure.Audit;
 using MongoDB.Driver;
@@ -42,9 +44,11 @@ public static class DatabaseMigrator
             await ExecuteAsync(lockConnection, $"SELECT pg_advisory_lock({PrepareLockKey})", cancellationToken);
             try
             {
-                if (migrate)
+                // EnsureCreated() skips everything if the database has ANY table, and hosted Postgres
+                // often has some already (Neon Auth adds a neon_auth schema). Check for our own table.
+                if (migrate && !await ScalarAsync<bool>(lockConnection, "SELECT to_regclass('public.\"Invoice\"') IS NOT NULL", cancellationToken))
                 {
-                    await db.Database.EnsureCreatedAsync(cancellationToken);
+                    await db.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(cancellationToken);
                 }
 
                 if (seed is not null)
@@ -77,6 +81,12 @@ public static class DatabaseMigrator
         {
             await seed(services, cancellationToken);
         }
+    }
+
+    private static async Task<T> ScalarAsync<T>(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (T)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)
