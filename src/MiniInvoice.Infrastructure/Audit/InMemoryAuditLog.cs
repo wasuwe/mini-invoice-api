@@ -2,20 +2,23 @@ using MiniInvoice.Application.Common;
 
 namespace MiniInvoice.Infrastructure.Audit;
 
-/// <summary>Audit trail kept in process memory; used in demo mode instead of MongoDB.</summary>
+/// <summary>
+/// Audit trail kept in process memory, not tied to any transaction.
+/// No longer registered: demo mode now uses the SQL outbox table (<see cref="OutboxAuditLog"/>)
+/// so audit entries commit and roll back with the change they describe.
+/// </summary>
+[Obsolete("Superseded by OutboxAuditLog; kept until removal is approved.")]
 internal sealed class InMemoryAuditLog : IAuditLog
 {
     private readonly List<AuditEntry> _entries = [];
     private readonly Lock _gate = new();
 
-    public Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default)
+    public void Record(AuditEntry entry)
     {
         lock (_gate)
         {
             _entries.Add(entry);
         }
-
-        return Task.CompletedTask;
     }
 
     public Task<PagedResult<AuditEntry>> ListAsync(
@@ -24,7 +27,6 @@ internal sealed class InMemoryAuditLog : IAuditLog
         List<AuditEntry> matches;
         lock (_gate)
         {
-            // Stable sort keeps insertion order for entries with the same timestamp.
             matches = _entries.Where(e => e.EntityType == entityType && e.EntityId == entityId).OrderBy(e => e.At).ToList();
         }
 

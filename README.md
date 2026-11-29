@@ -95,7 +95,9 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - `POST /api/v1/invoices/{id}/payments` requires an `Idempotency-Key` header (e.g. a new UUID per payment). Retrying with the same key and body returns the original payment with `Idempotent-Replayed: true`; the same key with a different body returns 422. The key is saved in the same transaction as the payment, so concurrent retries still record one payment.
 - Each payment gets a receipt number (`RC-yyyyMM-0001`) from the same sequence mechanism as invoices. An invoice becomes `Paid` when the balance reaches zero.
 - Only issued invoices without payments can be voided; a void invoice keeps its document number.
-- The MongoDB audit log (`GET /api/v1/invoices/{id}/audit`) is written after the SQL transaction commits and is best effort: if MongoDB is down the request still succeeds and the failure is logged. An outbox would make it guaranteed.
+- Audit entries (`GET /api/v1/invoices/{id}/audit`) use a transactional outbox. Each entry is saved to the SQL `AuditOutbox` table in the same transaction as the change it describes, so it commits or rolls back with that change. A background dispatcher then copies it to MongoDB, and a unique `messageId` makes re-sending harmless. If MongoDB is down, entries wait in the outbox and nothing is lost. Reads merge MongoDB with pending outbox rows, so a new entry shows up as soon as its transaction commits.
+- Credit notes (`POST /api/v1/invoices/{id}/credit-notes`, `CN-yyyyMM-0001`) reduce an issued invoice by an amount that includes VAT. The balance becomes amount due − paid − credited. Withholding tax is not recalculated.
+- `GET /api/v1/reports/sales-tax?period=yyyyMM[&format=csv]` is the monthly output-tax report. Void invoices are kept with zero amounts, and credit notes appear as negative rows.
 - Routes are versioned under `/api/v1/` and every list endpoint is paged.
 - Secrets come from environment variables or `dotnet user-secrets`, never from committed files.
 
