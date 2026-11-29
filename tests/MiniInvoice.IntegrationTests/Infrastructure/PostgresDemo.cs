@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Testcontainers.PostgreSql;
@@ -46,10 +48,18 @@ public sealed class PostgresDemoFactory : WebApplicationFactory<Program>, IAsync
 }
 
 /// <summary>A demo API host on a given database; several can share one, like Vercel instances.</summary>
-public sealed class PostgresDemoHost(string connectionString) : WebApplicationFactory<Program>
+/// <param name="withHistory">False imitates a release from before the sample history existed.</param>
+public sealed class PostgresDemoHost(string connectionString, bool withHistory = true) : WebApplicationFactory<Program>
 {
-    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
         PostgresDemoSettings.Apply(builder, connectionString);
+        if (!withHistory)
+        {
+            // A plain clock cannot be set back, so the history seeder skips.
+            builder.ConfigureTestServices(services => services.AddSingleton(TimeProvider.System));
+        }
+    }
 
     /// <summary>Every client signs in as Admin; tests about roles switch with SignInAs/Anonymous.</summary>
     protected override void ConfigureClient(HttpClient client)

@@ -29,7 +29,7 @@ public class MultiInstanceDemoTests(PostgresContainerFixture postgres) : IClassF
             var marker = await clients[0].GetFromJsonAsync<PageDto>($"/api/v1/customers?search={SampleDataSeeder.MarkerTaxId}");
             marker!.TotalCount.Should().Be(2);
             var invoices = await clients[1].GetFromJsonAsync<PageDto>("/api/v1/invoices");
-            invoices!.TotalCount.Should().Be(5);
+            invoices!.TotalCount.Should().Be(SampleInvoiceCount);
 
             // Write on one instance, read on the others.
             var digits = Enumerable.Range(0, 12).Select(_ => Random.Shared.Next(10)).ToArray();
@@ -69,7 +69,7 @@ public class MultiInstanceDemoTests(PostgresContainerFixture postgres) : IClassF
         var client = host.CreateClient();
 
         var invoices = await client.GetFromJsonAsync<PageDto>("/api/v1/invoices");
-        invoices!.TotalCount.Should().Be(5, "the schema was created and seeded despite the foreign tables");
+        invoices!.TotalCount.Should().Be(SampleInvoiceCount, "the schema was created and seeded despite the foreign tables");
     }
 
     [Fact]
@@ -80,9 +80,9 @@ public class MultiInstanceDemoTests(PostgresContainerFixture postgres) : IClassF
         await using var container = PostgresDemoSettings.NewContainer();
         await container.StartAsync();
         var connectionString = container.GetConnectionString();
-        await using (var first = new PostgresDemoHost(connectionString))
+        await using (var first = new PostgresDemoHost(connectionString, withHistory: false))
         {
-            (await first.CreateClient().GetFromJsonAsync<PageDto>("/api/v1/invoices"))!.TotalCount.Should().Be(5);
+            (await first.CreateClient().GetFromJsonAsync<PageDto>("/api/v1/invoices"))!.TotalCount.Should().Be(CurrentMonthInvoices);
         }
 
         await using (var connection = new Npgsql.NpgsqlConnection(connectionString))
@@ -95,7 +95,8 @@ public class MultiInstanceDemoTests(PostgresContainerFixture postgres) : IClassF
         await using var upgraded = new PostgresDemoHost(connectionString);
         var client = upgraded.CreateClient();
 
-        (await client.GetFromJsonAsync<PageDto>("/api/v1/invoices"))!.TotalCount.Should().Be(5, "existing data is kept");
+        (await client.GetFromJsonAsync<PageDto>("/api/v1/invoices"))!.TotalCount
+            .Should().Be(SampleInvoiceCount, "existing data is kept and the earlier months are added");
         (await client.GetAsync("/api/v1/settings")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetAsync("/api/v1/approvals")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
@@ -114,6 +115,10 @@ public class MultiInstanceDemoTests(PostgresContainerFixture postgres) : IClassF
     {
         PostgresSettings.ToNpgsql(input).Should().Be(expected);
     }
+
+    /// <summary>The current month's sample invoices plus the earlier months'.</summary>
+    private const int CurrentMonthInvoices = 5;
+    private const int SampleInvoiceCount = CurrentMonthInvoices + Api.Seeding.SampleHistorySeeder.InvoiceCount;
 
     private sealed record IdDto(Guid Id);
 

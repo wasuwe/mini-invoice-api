@@ -461,14 +461,14 @@ function salesChart(months) {
 function drawSalesChart(months, W) {
   const H = W < 480 ? 200 : 240, left = 48, right = 8, top = 22, bottom = 28;
   const max = Math.max(...months.map((m) => m.total), 1);
-  const nice = niceMax(max);
+  const step = niceStep(max / 5), nice = Math.ceil(max / step) * step, ticks = Math.round(nice / step);
   const plotW = W - left - right, plotH = H - top - bottom;
   const slot = plotW / months.length, barW = Math.min(44, slot * 0.5);
   const y = (v) => top + plotH - (v / nice) * plotH;
 
   const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": "กราฟยอดขาย 6 เดือนล่าสุด" });
-  for (let i = 0; i <= 4; i++) {
-    const v = (nice / 4) * i, yy = y(v);
+  for (let i = 0; i <= ticks; i++) {
+    const v = step * i, yy = y(v);
     svg.append(s("line", { class: i === 0 ? "baseline" : "gridline", x1: left, x2: W - right, y1: yy, y2: yy }));
     svg.append(s("text", { class: "tick", x: left - 8, y: yy + 4, "text-anchor": "end" }, compactFmt.format(v)));
   }
@@ -486,10 +486,12 @@ function drawSalesChart(months, W) {
   return svg;
 }
 
-function niceMax(v) {
+/** A round tick step (1, 2, 2.5 or 5 x 10^n) at least v, so the axis reads 0, 50K, 100K ... */
+function niceStep(v) {
   const p = 10 ** Math.floor(Math.log10(v));
   return [1, 2, 2.5, 5, 10].map((m) => m * p).find((n) => n >= v) ?? v;
 }
+
 
 function agingList(buckets) {
   const max = Math.max(...buckets.map((b) => b.amount), 1);
