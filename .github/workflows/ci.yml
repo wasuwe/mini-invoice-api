@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Unit tests
+        run: dotnet test tests/MiniInvoice.UnitTests --no-build -c Release
+
+      # Testcontainers uses the Docker engine available on GitHub-hosted Ubuntu runners.
+      - name: Integration tests
+        run: dotnet test tests/MiniInvoice.IntegrationTests --no-build -c Release
+
+  docker-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -f src/MiniInvoice.Api/Dockerfile -t mini-invoice-api:ci .
