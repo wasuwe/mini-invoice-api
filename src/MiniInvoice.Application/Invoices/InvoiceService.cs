@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Products;
+using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
 using MiniInvoice.Domain.Products;
 
@@ -13,6 +14,7 @@ public sealed class InvoiceService(
     ICustomerRepository customers,
     IProductRepository products,
     IUnitOfWork unitOfWork,
+    IDocumentNumberGenerator documentNumbers,
     IValidator<InvoiceRequest> validator,
     IValidator<PageQuery> pageValidator,
     TimeProvider clock)
@@ -59,6 +61,32 @@ public sealed class InvoiceService(
         var invoice = await FindDraftOrThrowAsync(id, ct);
         invoices.Remove(invoice);
         await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Issues a draft: takes the next invoice number for this month (Thai time) and freezes the
+    /// invoice, in one transaction. If saving fails (e.g. the draft was issued or edited by a
+    /// concurrent request) the transaction rolls back and the number is not used up.
+    /// </summary>
+    public async Task<InvoiceResponse> IssueAsync(Guid id, CancellationToken ct = default)
+    {
+        var invoice = await FindDraftOrThrowAsync(id, ct);
+        var now = clock.GetUtcNow();
+
+        if (invoice.DueDate < Invoice.IssueDateFor(now))
+        {
+            throw new ValidationException(
+                [new ValidationFailure(nameof(InvoiceRequest.DueDate), "Due date is before today's issue date. Update the draft first.")]);
+        }
+
+        await unitOfWork.ExecuteInTransactionAsync(async txCt =>
+        {
+            var number = await documentNumbers.NextAsync(DocumentType.Invoice, now, txCt);
+            invoice.Issue(number, now);
+            await unitOfWork.SaveChangesAsync(txCt);
+        }, ct);
+
+        return InvoiceResponse.From(invoice);
     }
 
     private async Task<Invoice> FindOrThrowAsync(Guid id, CancellationToken ct) =>

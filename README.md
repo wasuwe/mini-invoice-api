@@ -83,7 +83,7 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 
 - Money is `decimal` in C# and `decimal(18,2)` in SQL; rounding is `MidpointRounding.AwayFromZero` per line, then summed.
 - Times are stored in UTC as `DateTimeOffset`; document-number months follow Thai local time (UTC+7).
-- Document numbers are assigned when a document is issued, not when the draft is created.
+- Document numbers are assigned when a document is issued (`POST /api/v1/invoices/{id}/issue`), not when the draft is created. Format `INV-yyyyMM-0001`; the counter restarts each Thai-time month and is advanced with `MERGE ... WITH (HOLDLOCK)` in the same transaction as the issue, so a failed issue gives its number back (no gaps, no duplicates).
 - VAT is calculated once on the document subtotal (exclusive: added on top; inclusive: `total × 7/107` extracted). Withholding tax is a percentage of the pre-VAT amount.
 - Invoices copy the customer's details and each product's description, unit and price when the draft is saved, so later edits to customers or products do not change existing invoices.
 - A customer or product that is used on an invoice cannot be deleted (409); deactivate it instead (`POST .../{id}/deactivate`). Inactive ones cannot be put on new drafts.
@@ -96,7 +96,7 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - [x] Project skeleton, Docker Compose, health checks, CI
 - [x] Customers and products (CRUD, validation, paging, ProblemDetails)
 - [x] Draft invoices (VAT 7% inclusive/exclusive, withholding tax, line discounts)
-- [ ] Issuing and document numbering (`DocumentSequence`, concurrency)
+- [x] Issuing and document numbering (`DocumentSequence`, concurrency)
 - [ ] Payments with `Idempotency-Key`, voiding, MongoDB audit log
 - [ ] Seed data and `.http` samples
 - [ ] AWS deployment

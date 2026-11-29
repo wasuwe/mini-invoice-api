@@ -41,6 +41,18 @@ public sealed class InvoicesController(InvoiceService invoices) : ControllerBase
     public Task<InvoiceResponse> UpdateDraft(Guid id, InvoiceRequest request, CancellationToken ct) =>
         invoices.UpdateDraftAsync(id, request, ct);
 
+    /// <summary>
+    /// Issues a draft: assigns the next document number for the month (e.g. INV-202611-0001)
+    /// and locks the invoice against edits. Returns 409 if it is not a draft.
+    /// </summary>
+    [HttpPost("{id:guid}/issue")]
+    [ProducesResponseType<InvoiceResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<InvoiceResponse> Issue(Guid id, CancellationToken ct) =>
+        invoices.IssueAsync(id, ct);
+
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
