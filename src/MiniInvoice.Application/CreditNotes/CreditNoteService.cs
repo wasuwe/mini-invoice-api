@@ -55,7 +55,8 @@ public sealed class CreditNoteService(
     IAuditLog audit,
     IValidator<CreditNoteRequest> validator,
     IValidator<PageQuery> pageValidator,
-    TimeProvider clock)
+    TimeProvider clock,
+    Settings.ApprovalPolicy? approvalPolicy = null)
 {
     public async Task<PagedResult<CreditNoteResponse>> ListAsync(Guid invoiceId, PageQuery query, CancellationToken ct = default)
     {
@@ -71,6 +72,12 @@ public sealed class CreditNoteService(
     public async Task<CreditNoteResponse> IssueAsync(Guid invoiceId, CreditNoteRequest request, CancellationToken ct = default)
     {
         await validator.EnsureValidAsync(request, ct);
+        if (approvalPolicy?.CreditNoteNeedsApproval(request.Amount) == true)
+        {
+            throw new Approvals.ApprovalRequiredException(
+                $"Credit notes above {approvalPolicy.CreditNoteLimit.ToString("#,##0.00", CultureInfo.InvariantCulture)} need a second person's approval: submit an approval request (POST /api/v1/approvals).");
+        }
+
         var now = clock.GetUtcNow();
         CreditNote creditNote = null!;
 

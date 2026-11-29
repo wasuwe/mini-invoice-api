@@ -2,12 +2,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Infrastructure.Audit;
+using MiniInvoice.Domain.Approvals;
 using MiniInvoice.Domain.CreditNotes;
 using MiniInvoice.Domain.Customers;
 using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
 using MiniInvoice.Domain.Payments;
 using MiniInvoice.Domain.Products;
+using MiniInvoice.Domain.Settings;
 using MiniInvoice.Domain.Users;
 
 namespace MiniInvoice.Infrastructure.Persistence;
@@ -29,6 +31,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AuditOutboxMessage> AuditOutbox => Set<AuditOutboxMessage>();
 
     public DbSet<AppUser> Users => Set<AppUser>();
+
+    public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
+
+    public DbSet<ApprovalRequest> ApprovalRequests => Set<ApprovalRequest>();
 
     public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
 
@@ -53,6 +59,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         // xmin is Postgres' built-in row version: a concurrent edit still fails instead of overwriting.
         invoice.Property<uint>("xmin").IsRowVersion();
         invoice.HasIndex(i => i.DocumentNumber).IsUnique().HasFilter("\"DocumentNumber\" IS NOT NULL");
+
+        var approval = modelBuilder.Entity<ApprovalRequest>();
+        approval.Ignore(a => a.RowVersion);
+        approval.Property<uint>("xmin").IsRowVersion();
 
         modelBuilder.Entity<Product>().ToTable(t => t.HasCheckConstraint("CK_Product_UnitPrice_NonNegative", "\"UnitPrice\" >= 0"));
         modelBuilder.Entity<Payment>().ToTable(t => t.HasCheckConstraint("CK_Payment_Amount_Positive", "\"Amount\" > 0"));

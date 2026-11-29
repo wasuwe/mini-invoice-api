@@ -1,19 +1,28 @@
-using Microsoft.Extensions.Options;
 using MiniInvoice.Application.Invoices;
+using MiniInvoice.Application.Settings;
 using QuestPDF.Drawing;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
 
 namespace MiniInvoice.Infrastructure.Documents;
 
-internal sealed class QuestPdfInvoiceRenderer(IOptions<SellerOptions> seller) : IInvoiceDocumentRenderer
+internal sealed class QuestPdfInvoiceRenderer : IInvoiceDocumentRenderer
 {
     private static readonly Lazy<bool> Initialized = new(Initialize);
 
-    public byte[] RenderPdf(InvoiceResponse invoice)
+    public byte[] RenderPdf(InvoiceResponse invoice, CompanyProfileData seller)
     {
         _ = Initialized.Value;
-        return new InvoicePdfDocument(invoice, seller.Value).GeneratePdf();
+        var options = new SellerOptions
+        {
+            Name = seller.Name,
+            TaxId = seller.TaxId,
+            BranchCode = seller.BranchCode,
+            Address = seller.Address,
+            Phone = seller.Phone,
+            FooterNote = seller.FooterNote,
+        };
+        return new InvoicePdfDocument(invoice, options).GeneratePdf();
     }
 
     /// <summary>One-time QuestPDF setup: license and the embedded Thai font.</summary>

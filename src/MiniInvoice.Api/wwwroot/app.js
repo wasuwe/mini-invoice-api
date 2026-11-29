@@ -33,7 +33,14 @@ const METHOD = { BankTransfer: "โอนเงิน", Cash: "เงินส�
 const ACTION = {
   DraftCreated: "สร้างใบร่าง", DraftUpdated: "แก้ไขใบร่าง", DraftDeleted: "ลบใบร่าง", Issued: "ออกใบแจ้งหนี้",
   Voided: "ยกเลิกใบแจ้งหนี้", PaymentRecorded: "รับชำระเงิน", CreditNoteIssued: "ออกใบลดหนี้",
+  ApprovalRequested: "ส่งคำขออนุมัติ", ApprovalApproved: "อนุมัติคำขอ", ApprovalRejected: "ไม่อนุมัติคำขอ",
 };
+const APPROVAL_KIND = { VoidInvoice: "ยกเลิกใบแจ้งหนี้", CreditNote: "ออกใบลดหนี้" };
+const APPROVAL_STATUS = { Pending: ["Issued", "รออนุมัติ"], Approved: ["Paid", "อนุมัติแล้ว"], Rejected: ["Void", "ไม่อนุมัติ"] };
+const approvalPill = (status) => pill(APPROVAL_STATUS[status][0], APPROVAL_STATUS[status][1]);
+
+// Company profile and approval policy, loaded once after sign-in.
+let appSettings = { company: null, approvals: { enabled: false, creditNoteLimit: 0 } };
 const VAT_MODE = { Exclusive: "ราคายังไม่รวม VAT", Inclusive: "ราคารวม VAT แล้ว" };
 
 // ---------------------------------------------------------------- session & permissions
@@ -87,6 +94,8 @@ const ICONS = {
   customers: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
   products: "M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8",
   report: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  approve: "M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9",
+  settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
   users: "M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z",
 };
 const icon = (name) => s("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }, s("path", { d: ICONS[name] }));
@@ -114,7 +123,7 @@ const hideTip = () => { tooltipEl().hidden = true; };
 // ---------------------------------------------------------------- API
 
 class ApiError extends Error {
-  constructor(message, status) { super(message); this.status = status; }
+  constructor(message, status, correlationId) { super(message); this.status = status; this.correlationId = correlationId; }
 }
 
 // Server messages are English and may contain ids; map the common ones to plain Thai.
@@ -157,7 +166,10 @@ async function api(path, { method = "GET", body, headers = {}, raw = false } = {
     if (response.status === 403) throw new ApiError(`บทบาท${ROLE[role()] ?? ""}ไม่มีสิทธิ์ทำรายการนี้`);
     if (response.status === 429) throw new ApiError("มีการเรียกใช้งานถี่เกินไป กรุณารอสักครู่");
     const fieldErrors = problem?.errors ? Object.values(problem.errors).flat().join(" ") : "";
-    throw new ApiError(fieldErrors || friendlyMessage(response.status, problem) || problem?.detail || "ไม่สามารถทำรายการได้", response.status);
+    const reference = response.headers.get("X-Correlation-Id");
+    const message = fieldErrors || friendlyMessage(response.status, problem) || problem?.detail || "ไม่สามารถทำรายการได้";
+    // Server faults show the reference so the user can quote it to support.
+    throw new ApiError(response.status >= 500 && reference ? `${message} (รหัสอ้างอิง ${reference})` : message, response.status, reference);
   }
 
   if (raw) return response;
@@ -241,15 +253,27 @@ const NAV = [
   { route: "#/products", label: "สินค้าและบริการ", icon: "products" },
   { group: "บัญชี", when: () => can.reports() },
   { route: "#/reports/sales-tax", label: "รายงานภาษีขาย", icon: "report", when: () => can.reports() },
+  { route: "#/approvals", label: "รออนุมัติ", icon: "approve", badge: "approvals", when: () => can.accounting() || role() === "Auditor" },
   { group: "ระบบ", when: () => can.admin() },
   { route: "#/users", label: "ผู้ใช้งาน", icon: "users", when: () => can.admin() },
+  { route: "#/settings", label: "ตั้งค่าบริษัท", icon: "settings", when: () => can.admin() },
 ];
+let pendingApprovals = 0;
 
 function renderNav(current) {
   document.getElementById("nav").replaceChildren(...NAV.filter((i) => !i.when || i.when()).map((item) =>
     item.group
       ? h("div", { class: "nav-label" }, item.group)
-      : h("a", { href: item.route, "aria-current": current.startsWith(item.route) ? "page" : null }, icon(item.icon), item.label)));
+      : h("a", { href: item.route, "aria-current": current.startsWith(item.route) ? "page" : null }, icon(item.icon), item.label,
+        item.badge === "approvals" && pendingApprovals > 0 ? h("span", { class: "nav-badge", "aria-label": `${pendingApprovals} รายการรออนุมัติ` }, pendingApprovals) : null)));
+}
+
+async function refreshPendingCount() {
+  if (!(can.accounting() || role() === "Auditor")) return;
+  try {
+    pendingApprovals = (await api("approvals?status=Pending&pageSize=1")).totalCount;
+    renderNav(location.hash || "#/dashboard");
+  } catch { /* the badge is a convenience; ignore failures */ }
 }
 
 function setCrumbs(...items) {
@@ -307,6 +331,8 @@ const ROUTES = [
   [/^#\/products$/, viewProducts],
   [/^#\/reports\/sales-tax$/, viewSalesTax],
   [/^#\/users$/, viewUsers],
+  [/^#\/approvals$/, viewApprovals],
+  [/^#\/settings$/, viewSettings],
 ];
 
 async function route() {
@@ -341,6 +367,7 @@ function errorPage(error, hash) {
     h("div", { class: "state-icon", "aria-hidden": "true" }, notFound ? "?" : "!"),
     h("h1", { class: "state-title" }, notFound ? "ไม่พบข้อมูล" : "โหลดข้อมูลไม่สำเร็จ"),
     h("p", { class: "muted" }, error.message),
+    error.correlationId ? h("p", { class: "small muted" }, `รหัสอ้างอิง: ${error.correlationId}`) : null,
     h("div", { class: "actions" },
       h("a", { class: "btn btn-primary", href: back[1] }, back[0]),
       notFound ? null : h("button", { type: "button", class: "btn", onclick: () => route() }, "ลองอีกครั้ง")));
@@ -478,9 +505,11 @@ async function viewInvoices() {
 }
 
 async function viewInvoice(id) {
-  const [inv, audit, payments, credits] = await Promise.all([
+  const [inv, audit, payments, credits, pending] = await Promise.all([
     api(`invoices/${id}`), api(`invoices/${id}/audit?pageSize=100`), api(`invoices/${id}/payments?pageSize=100`), api(`invoices/${id}/credit-notes?pageSize=100`),
+    api(`approvals?invoiceId=${id}&status=Pending&pageSize=20`),
   ]);
+  const pendingVoid = pending.items.some((a) => a.kind === "VoidInvoice");
   const title = inv.documentNumber ?? "ใบร่าง";
   setCrumbs(["ใบแจ้งหนี้", "#/invoices"], [title]);
 
@@ -494,8 +523,9 @@ async function viewInvoice(id) {
     actions.push(h("button", { type: "button", class: "btn btn-primary", onclick: () => issue(inv) }, "ออกใบแจ้งหนี้"));
   }
   if (["Issued", "Paid"].includes(inv.status) && can.accounting()) {
-    if (inv.status === "Issued" && inv.amountPaid === 0 && inv.creditedAmount === 0) {
-      actions.push(h("button", { type: "button", class: "btn btn-danger", onclick: () => voidForm(inv) }, "ยกเลิกใบ"));
+    if (inv.status === "Issued" && inv.amountPaid === 0 && inv.creditedAmount === 0 && !pendingVoid) {
+      actions.push(h("button", { type: "button", class: "btn btn-danger", onclick: () => voidForm(inv) },
+        appSettings.approvals.enabled ? "ขออนุมัติยกเลิก" : "ยกเลิกใบ"));
     }
     if (inv.creditedAmount < inv.total) actions.push(h("button", { type: "button", class: "btn", onclick: () => creditForm(inv) }, "ออกใบลดหนี้"));
     if (inv.status === "Issued") actions.push(h("button", { type: "button", class: "btn btn-primary", onclick: () => paymentForm(inv) }, "รับชำระเงิน"));
@@ -555,6 +585,10 @@ async function viewInvoice(id) {
   return h("div", {},
     pageHead([title, " ", statusPills(inv)], c.name, actions),
     inv.status === "Void" ? h("div", { class: "banner banner-bad" }, `ยกเลิกเมื่อ ${fmtDateTime(inv.voidedAt)} · เหตุผล: ${inv.voidReason}`) : null,
+    pending.items.map((a) => h("div", { class: "banner banner-warn" },
+      h("strong", {}, `รออนุมัติ: ${APPROVAL_KIND[a.kind]}${a.amount ? ` ${baht(a.amount)}` : ""}`),
+      ` · ขอโดย ${a.requestedByName} เมื่อ ${fmtDateTime(a.requestedAt)} · ${a.reason} `,
+      h("a", { href: "#/approvals" }, "ไปที่คิวอนุมัติ →"))),
     isOverdue(inv) ? h("div", { class: "banner banner-bad" }, `เกินกำหนดชำระตั้งแต่ ${fmtDate(inv.dueDate)} · คงค้าง ${baht(inv.balance)}`) : null,
     inv.status === "Draft" ? h("div", { class: "banner banner-info" }, "ใบร่างยังไม่ใช่ใบกำกับภาษี เลขที่เอกสารจะถูกกำหนดเมื่อฝ่ายบัญชีออกใบ") : null,
     h("div", { class: "doc-layout" }, doc, side));
@@ -671,13 +705,25 @@ async function paymentForm(inv) {
 }
 
 async function voidForm(inv) {
+  const needsApproval = appSettings.approvals.enabled;
   const reason = h("textarea", { class: "input", rows: 3, required: true, maxlength: 500, placeholder: "เช่น ออกใบผิดลูกค้า" });
   await openForm({
-    title: `ยกเลิกใบแจ้งหนี้ ${inv.documentNumber}`, submitText: "ยืนยันการยกเลิก", danger: true,
-    body: [h("p", { class: "muted" }, "เลขที่เอกสารจะยังคงอยู่และแสดงเป็น \"ยกเลิก\" ในรายงานภาษีขาย"), field("เหตุผล", reason)],
+    title: needsApproval ? `ขออนุมัติยกเลิก ${inv.documentNumber}` : `ยกเลิกใบแจ้งหนี้ ${inv.documentNumber}`,
+    submitText: needsApproval ? "ส่งคำขออนุมัติ" : "ยืนยันการยกเลิก", danger: !needsApproval,
+    body: [
+      needsApproval ? h("div", { class: "banner banner-info" }, "การยกเลิกต้องได้รับอนุมัติจากผู้ดูแลระบบหรือฝ่ายบัญชีอีกคน (ไม่ใช่ผู้ขอ) ใบจะถูกยกเลิกเมื่ออนุมัติ") : null,
+      h("p", { class: "muted" }, "เลขที่เอกสารจะยังคงอยู่และแสดงเป็น \"ยกเลิก\" ในรายงานภาษีขาย"),
+      field("เหตุผล", reason),
+    ],
     submit: async () => {
-      await api(`invoices/${inv.id}/void`, { method: "POST", body: { reason: reason.value } });
-      toast(`ยกเลิก ${inv.documentNumber} แล้ว`);
+      if (needsApproval) {
+        await api("approvals", { method: "POST", body: { kind: "VoidInvoice", invoiceId: inv.id, reason: reason.value } });
+        toast("ส่งคำขออนุมัติยกเลิกแล้ว");
+        refreshPendingCount();
+      } else {
+        await api(`invoices/${inv.id}/void`, { method: "POST", body: { reason: reason.value } });
+        toast(`ยกเลิก ${inv.documentNumber} แล้ว`);
+      }
       route();
     },
   });
@@ -690,12 +736,20 @@ async function creditForm(inv) {
   await openForm({
     title: `ออกใบลดหนี้ · ${inv.documentNumber}`, submitText: "ออกใบลดหนี้",
     body: [
-      h("div", { class: "banner banner-info" }, `ลดหนี้ได้สูงสุด ${baht(remaining)} (รวม VAT) ระบบจะแยก VAT ให้อัตโนมัติ`),
+      h("div", { class: "banner banner-info" }, `ลดหนี้ได้สูงสุด ${baht(remaining)} (รวม VAT) ระบบจะแยก VAT ให้อัตโนมัติ`,
+        appSettings.approvals.enabled ? ` · ยอดเกิน ${baht(appSettings.approvals.creditNoteLimit)} ต้องขออนุมัติ` : ""),
       field("จำนวนเงินที่ลด (รวม VAT)", amount), field("เหตุผล", reason),
     ],
     submit: async () => {
-      const n = await api(`invoices/${inv.id}/credit-notes`, { method: "POST", body: { amount: Number(amount.value), reason: reason.value } });
-      toast(`ออกใบลดหนี้ ${n.documentNumber} แล้ว`);
+      const value = Number(amount.value);
+      if (appSettings.approvals.enabled && value > appSettings.approvals.creditNoteLimit) {
+        await api("approvals", { method: "POST", body: { kind: "CreditNote", invoiceId: inv.id, amount: value, reason: reason.value } });
+        toast("ยอดเกินวงเงิน ส่งคำขออนุมัติใบลดหนี้แล้ว");
+        refreshPendingCount();
+      } else {
+        const n = await api(`invoices/${inv.id}/credit-notes`, { method: "POST", body: { amount: value, reason: reason.value } });
+        toast(`ออกใบลดหนี้ ${n.documentNumber} แล้ว`);
+      }
       route();
     },
   });
@@ -869,6 +923,129 @@ async function viewSalesTax() {
     ], r.rows, { empty: "ไม่มีเอกสารในเดือนนี้" })));
 }
 
+// ---------------------------------------------------------------- approvals
+
+let approvalFilter = "Pending";
+
+async function viewApprovals() {
+  setCrumbs(["การอนุมัติ"]);
+  const holder = h("div");
+  const tabs = [["Pending", "รออนุมัติ"], ["Approved", "อนุมัติแล้ว"], ["Rejected", "ไม่อนุมัติ"], ["", "ทั้งหมด"]];
+
+  async function load() {
+    const q = new URLSearchParams({ pageSize: 50 });
+    if (approvalFilter) q.set("status", approvalFilter);
+    const page = await api(`approvals?${q}`);
+    holder.replaceChildren(table([
+      { title: "เรื่อง", cell: (a) => [h("strong", {}, APPROVAL_KIND[a.kind]), h("span", { class: "sub" }, h("a", { href: `#/invoices/${a.invoiceId}` }, a.invoiceNumber))] },
+      { title: "จำนวน", num: true, cell: (a) => (a.amount ? money(a.amount) : "—") },
+      { title: "เหตุผล", cell: (a) => a.reason },
+      { title: "ผู้ขอ", cell: (a) => [a.requestedByName, h("span", { class: "sub" }, fmtDateTime(a.requestedAt))] },
+      { title: "สถานะ", cell: (a) => [approvalPill(a.status),
+        a.decidedByName ? h("span", { class: "sub" }, `${a.decidedByName} · ${fmtDateTime(a.decidedAt)}${a.decisionNote ? ` · ${a.decisionNote === "Invoice was voided." ? "ใบแจ้งหนี้ถูกยกเลิกแล้ว" : a.decisionNote}` : ""}${a.resultReference ? ` · ${a.resultReference}` : ""}`) : null] },
+      { title: "", cell: (a) => (a.status === "Pending" && can.accounting() ? approvalActions(a) : null) },
+    ], page.items, { empty: approvalFilter === "Pending" ? "ไม่มีรายการรออนุมัติ" : "ไม่พบรายการ" }));
+  }
+
+  const tabBar = h("div", { class: "tabs", role: "tablist" }, tabs.map(([value, text]) => h("button", {
+    type: "button", class: "tab", role: "tab", "aria-selected": String(approvalFilter === value),
+    onclick: (e) => {
+      approvalFilter = value;
+      tabBar.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", String(t === e.currentTarget)));
+      load();
+    },
+  }, text)));
+
+  await load();
+  return h("div", {},
+    pageHead("การอนุมัติ", "การยกเลิกใบแจ้งหนี้และใบลดหนี้ที่เกินวงเงินต้องได้รับอนุมัติจากอีกคนหนึ่ง (ผู้ขออนุมัติเองไม่ได้)"),
+    card(null, null, h("div", { class: "toolbar" }, tabBar), holder));
+}
+
+function approvalActions(a) {
+  const own = a.requestedById === session.user.id;
+  return h("div", { class: "actions" },
+    h("button", {
+      type: "button", class: "btn btn-sm btn-primary", disabled: own ? true : null,
+      title: own ? "ผู้ขออนุมัติไม่สามารถอนุมัติคำขอของตัวเองได้" : null,
+      onclick: () => decide(a, true),
+    }, "อนุมัติ"),
+    h("button", { type: "button", class: "btn btn-sm", onclick: () => decide(a, false) }, own ? "ถอนคำขอ" : "ไม่อนุมัติ"),
+    own ? h("span", { class: "small muted" }, "คำขอของคุณ") : null);
+}
+
+async function decide(a, approve) {
+  const note = h("textarea", { class: "input", rows: 2, maxlength: 500, required: !approve, placeholder: approve ? "หมายเหตุ (ไม่บังคับ)" : "เหตุผลที่ไม่อนุมัติ" });
+  await openForm({
+    title: `${approve ? "อนุมัติ" : "ไม่อนุมัติ"}: ${APPROVAL_KIND[a.kind]} ${a.invoiceNumber}`,
+    submitText: approve ? "อนุมัติและดำเนินการ" : "ยืนยันไม่อนุมัติ", danger: !approve,
+    body: [
+      h("dl", { class: "meta" },
+        h("dt", {}, "ใบแจ้งหนี้"), h("dd", {}, a.invoiceNumber),
+        a.amount ? [h("dt", {}, "จำนวนเงิน"), h("dd", {}, baht(a.amount))] : null,
+        h("dt", {}, "เหตุผลของผู้ขอ"), h("dd", {}, a.reason),
+        h("dt", {}, "ผู้ขอ"), h("dd", {}, a.requestedByName)),
+      approve ? h("div", { class: "banner banner-info" }, a.kind === "VoidInvoice" ? "เมื่ออนุมัติ ใบแจ้งหนี้จะถูกยกเลิกทันที" : "เมื่ออนุมัติ ระบบจะออกใบลดหนี้ทันที") : null,
+      field(approve ? "หมายเหตุ" : "เหตุผล", note),
+    ],
+    submit: async () => {
+      const result = await api(`approvals/${a.id}/${approve ? "approve" : "reject"}`, { method: "POST", body: { note: note.value || null } });
+      toast(approve ? `อนุมัติแล้ว${result.resultReference ? ` · ออก ${result.resultReference}` : ""}` : "บันทึกการไม่อนุมัติแล้ว");
+      refreshPendingCount();
+      route();
+    },
+  });
+}
+
+// ---------------------------------------------------------------- settings
+
+async function viewSettings() {
+  setCrumbs(["ระบบ"], ["ตั้งค่าบริษัท"]);
+  const s = await api("settings");
+  const c = s.company;
+  const f = {
+    name: input({ value: c.name, required: true, maxlength: 200 }),
+    taxId: input({ value: c.taxId, required: true, inputmode: "numeric", maxlength: 13, pattern: "\\d{13}" }),
+    branch: input({ value: c.branchCode, required: true, inputmode: "numeric", maxlength: 5, pattern: "\\d{5}" }),
+    address: h("textarea", { class: "input", rows: 2, required: true, maxlength: 500 }, c.address),
+    phone: input({ value: c.phone ?? "", maxlength: 30 }),
+    footer: input({ value: c.footerNote ?? "", maxlength: 300 }),
+  };
+  const error = h("p", { class: "form-error", role: "alert" });
+  const save = h("button", { type: "submit", class: "btn btn-primary" }, "บันทึก");
+  const form = h("form", { class: "card-body", style: "display:grid;gap:14px" },
+    field("ชื่อบริษัท (ผู้ขาย)", f.name),
+    h("div", { class: "grid-2" }, field("เลขประจำตัวผู้เสียภาษี", f.taxId), field("รหัสสาขา", f.branch, "00000 = สำนักงานใหญ่")),
+    field("ที่อยู่", f.address),
+    h("div", { class: "grid-2" }, field("โทรศัพท์", f.phone), field("ข้อความท้ายเอกสาร", f.footer)),
+    error, h("div", {}, save));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    error.textContent = "";
+    try {
+      const saved = await api("settings/company", {
+        method: "PUT",
+        body: { name: f.name.value, taxId: f.taxId.value, branchCode: f.branch.value, address: f.address.value, phone: f.phone.value || null, footerNote: f.footer.value || null },
+      });
+      appSettings.company = saved;
+      document.getElementById("org-name").textContent = saved.name;
+      toast("บันทึกข้อมูลบริษัทแล้ว เอกสารที่พิมพ์ใหม่จะใช้ข้อมูลนี้");
+    } catch (err) { error.textContent = err.message; } finally { save.disabled = false; }
+  });
+
+  const a = s.approvals;
+  return h("div", {},
+    pageHead("ตั้งค่าบริษัท", "ข้อมูลผู้ขายที่พิมพ์บนใบแจ้งหนี้ / ใบกำกับภาษี"),
+    h("div", { class: "dash-grid" },
+      card("ข้อมูลบริษัท", null, form),
+      card("นโยบายการอนุมัติ", null, h("div", { class: "card-body", style: "display:grid;gap:10px" },
+        h("div", { class: "kv" }, h("span", { class: "muted" }, "การอนุมัติสองชั้น"), h("strong", {}, a.enabled ? "เปิดใช้งาน" : "ปิด")),
+        h("div", { class: "kv" }, h("span", { class: "muted" }, "ยกเลิกใบแจ้งหนี้"), h("span", {}, a.enabled ? "ต้องอนุมัติทุกครั้ง" : "ไม่ต้องอนุมัติ")),
+        h("div", { class: "kv" }, h("span", { class: "muted" }, "ใบลดหนี้"), h("span", {}, a.enabled ? `เกิน ${baht(a.creditNoteLimit)} ต้องอนุมัติ` : "ไม่ต้องอนุมัติ")),
+        h("p", { class: "small muted" }, "กำหนดผ่านการตั้งค่าระบบ (Approvals__Enabled, Approvals__CreditNoteLimit)")))));
+}
+
 // ---------------------------------------------------------------- users
 
 async function viewUsers() {
@@ -901,6 +1078,11 @@ function startApp() {
   document.getElementById("user-name").textContent = name;
   document.getElementById("user-role").textContent = ROLE[session.user.role] ?? session.user.role;
   document.getElementById("avatar").textContent = name.trim().charAt(0);
+  api("settings").then((s) => {
+    appSettings = s;
+    document.getElementById("org-name").textContent = s.company.name;
+  }).catch(() => {});
+  refreshPendingCount();
   if (!location.hash || location.hash === "#") location.hash = "#/dashboard"; else route();
 }
 
