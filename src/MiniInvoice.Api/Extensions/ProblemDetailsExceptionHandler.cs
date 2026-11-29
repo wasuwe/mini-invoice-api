@@ -52,7 +52,8 @@ internal sealed class ProblemDetailsExceptionHandler(IProblemDetailsService prob
         });
     }
 
-    // Match the JSON property names clients send ("taxId", not "TaxId").
+    // Match the JSON property names clients send: "TaxId" -> "taxId", "Lines[0].ProductId" -> "lines[0].productId".
     private static string ToCamelCase(string name) =>
-        string.IsNullOrEmpty(name) ? name : char.ToLowerInvariant(name[0]) + name[1..];
+        string.Join('.', name.Split('.').Select(part =>
+            string.IsNullOrEmpty(part) ? part : char.ToLowerInvariant(part[0]) + part[1..]));
 }

@@ -1,5 +1,6 @@
 using FluentValidation;
 using MiniInvoice.Application.Common;
+using MiniInvoice.Application.Invoices;
 using MiniInvoice.Domain.Common;
 using MiniInvoice.Domain.Customers;
 
@@ -7,6 +8,7 @@ namespace MiniInvoice.Application.Customers;
 
 public sealed class CustomerService(
     ICustomerRepository customers,
+    IInvoiceRepository invoices,
     IUnitOfWork unitOfWork,
     IValidator<CustomerRequest> validator,
     IValidator<PageQuery> pageValidator,
@@ -52,11 +54,30 @@ public sealed class CustomerService(
         return CustomerResponse.From(customer);
     }
 
+    /// <summary>
+    /// Deletes a customer that no invoice uses yet. Once invoices reference it, deleting is
+    /// refused with a conflict and the customer should be deactivated instead.
+    /// </summary>
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
         var customer = await FindOrThrowAsync(id, ct);
+        if (await invoices.AnyForCustomerAsync(id, ct))
+        {
+            throw new ConflictException(
+                $"Customer {id} is used by invoices and cannot be deleted. Deactivate it instead.");
+        }
+
         customers.Remove(customer);
         await unitOfWork.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Turns the customer on or off for new invoices. Existing invoices are unaffected.</summary>
+    public async Task<CustomerResponse> SetActiveAsync(Guid id, bool isActive, CancellationToken ct = default)
+    {
+        var customer = await FindOrThrowAsync(id, ct);
+        customer.SetActive(isActive, clock.GetUtcNow());
+        await unitOfWork.SaveChangesAsync(ct);
+        return CustomerResponse.From(customer);
     }
 
     private async Task<Customer> FindOrThrowAsync(Guid id, CancellationToken ct) =>

@@ -1,0 +1,83 @@
+using MiniInvoice.Application.Common;
+using MiniInvoice.Application.Customers;
+using MiniInvoice.Application.Invoices;
+using MiniInvoice.Application.Products;
+using MiniInvoice.Domain.Customers;
+using MiniInvoice.Domain.Invoices;
+using MiniInvoice.Domain.Products;
+
+namespace MiniInvoice.UnitTests.Application;
+
+internal sealed class FakeUnitOfWork : IUnitOfWork
+{
+    public int Saves { get; private set; }
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        Saves++;
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeCustomers : ICustomerRepository
+{
+    public List<Customer> Items { get; } = [];
+
+    public Task<Customer?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.FirstOrDefault(c => c.Id == id));
+
+    public Task<bool> ExistsAsync(string taxId, string branchCode, Guid? excludeId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Any(c => c.TaxId == taxId && c.BranchCode == branchCode && c.Id != excludeId));
+
+    public Task<PagedResult<Customer>> ListAsync(PageQuery query, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Paged(Items, query));
+
+    public void Add(Customer customer) => Items.Add(customer);
+
+    public void Remove(Customer customer) => Items.Remove(customer);
+
+    internal static PagedResult<T> Paged<T>(List<T> items, PageQuery query) =>
+        new(items.Skip(query.Skip).Take(query.PageSize).ToList(), query.Page, query.PageSize, items.Count);
+}
+
+internal sealed class FakeProducts : IProductRepository
+{
+    public List<Product> Items { get; } = [];
+
+    public Task<Product?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.FirstOrDefault(p => p.Id == id));
+
+    public Task<IReadOnlyList<Product>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Product>>(Items.Where(p => ids.Contains(p.Id)).ToList());
+
+    public Task<bool> SkuExistsAsync(string sku, Guid? excludeId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Any(p => p.Sku == sku && p.Id != excludeId));
+
+    public Task<PagedResult<Product>> ListAsync(PageQuery query, CancellationToken cancellationToken = default) =>
+        Task.FromResult(FakeCustomers.Paged(Items, query));
+
+    public void Add(Product product) => Items.Add(product);
+
+    public void Remove(Product product) => Items.Remove(product);
+}
+
+internal sealed class FakeInvoices : IInvoiceRepository
+{
+    public List<Invoice> Items { get; } = [];
+
+    public Task<Invoice?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.FirstOrDefault(i => i.Id == id));
+
+    public Task<PagedResult<Invoice>> ListAsync(PageQuery query, CancellationToken cancellationToken = default) =>
+        Task.FromResult(FakeCustomers.Paged(Items, query));
+
+    public Task<bool> AnyForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Any(i => i.CustomerId == customerId));
+
+    public Task<bool> AnyForProductAsync(Guid productId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Items.Any(i => i.Lines.Any(l => l.ProductId == productId)));
+
+    public void Add(Invoice invoice) => Items.Add(invoice);
+
+    public void Remove(Invoice invoice) => Items.Remove(invoice);
+}

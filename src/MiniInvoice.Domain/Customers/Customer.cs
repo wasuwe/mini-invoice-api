@@ -40,9 +40,18 @@ public class Customer
 
     public string? Phone { get; private set; }
 
+    /// <summary>Inactive customers stay on past invoices but cannot be put on new ones.</summary>
+    public bool IsActive { get; private set; } = true;
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
+
+    public void SetActive(bool isActive, DateTimeOffset now)
+    {
+        IsActive = isActive;
+        UpdatedAt = now;
+    }
 
     public void Update(
         string name,
