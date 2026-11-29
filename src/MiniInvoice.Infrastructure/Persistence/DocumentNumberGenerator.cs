@@ -1,5 +1,6 @@
 using System.Data;
 using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Domain.Documents;
@@ -30,6 +31,14 @@ internal sealed class DocumentNumberGenerator(AppDbContext db) : IDocumentNumber
         OUTPUT inserted.LastNumber AS [Value];
         """;
 
+    // Demo mode. SQLite allows one writer at a time and EF starts transactions with BEGIN
+    // IMMEDIATE, so this upsert is serialized just like the SQL Server version.
+    private const string NextNumberSqlite = """
+        INSERT INTO "DocumentSequence" ("DocumentType", "Period", "LastNumber") VALUES (@documentType, @period, 1)
+        ON CONFLICT ("DocumentType", "Period") DO UPDATE SET "LastNumber" = "LastNumber" + 1
+        RETURNING "LastNumber" AS "Value";
+        """;
+
     public async Task<string> NextAsync(DocumentType type, DateTimeOffset issuedAt, CancellationToken cancellationToken = default)
     {
         if (db.Database.CurrentTransaction is null)
@@ -43,12 +52,19 @@ internal sealed class DocumentNumberGenerator(AppDbContext db) : IDocumentNumber
 
         // Parameter types match the columns (tinyint, char(6)) so the primary-key seek is used
         // and only this one row/range is locked.
-        var numbers = await db.Database
-            .SqlQueryRaw<int>(
-                NextNumberSql,
-                new SqlParameter("@documentType", SqlDbType.TinyInt) { Value = (byte)type },
-                new SqlParameter("@period", SqlDbType.Char, 6) { Value = period })
-            .ToListAsync(cancellationToken);
+        var numbers = db.Database.IsSqlite()
+            ? await db.Database
+                .SqlQueryRaw<int>(
+                    NextNumberSqlite,
+                    new SqliteParameter("@documentType", (byte)type),
+                    new SqliteParameter("@period", period))
+                .ToListAsync(cancellationToken)
+            : await db.Database
+                .SqlQueryRaw<int>(
+                    NextNumberSql,
+                    new SqlParameter("@documentType", SqlDbType.TinyInt) { Value = (byte)type },
+                    new SqlParameter("@period", SqlDbType.Char, 6) { Value = period })
+                .ToListAsync(cancellationToken);
 
         return DocumentNumbers.Format(type, period, numbers.Single());
     }

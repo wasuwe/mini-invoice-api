@@ -1,5 +1,35 @@
 # Free demo on Vercel
 
+Live demo: **https://mini-invoice-api.vercel.app/swagger** (demo mode, see below).
+
+There are two ways to run it:
+
+| | **A. Demo mode** (what the live demo uses) | **B. Real databases** |
+| --- | --- | --- |
+| Data | SQLite inside the container, plus an in-memory audit log. Sample data is created on every start. | Azure SQL Database (free offer) and MongoDB Atlas (free) |
+| External accounts | None besides Vercel | Azure and Atlas |
+| Persistence | **Resets** when the instance sleeps (about 5 min idle). If several instances run, each has its own data. | Persistent |
+| Same business rules | Yes: numbering, idempotency, retries and concurrency are covered by `DemoModeTests` | Yes |
+
+## A. Demo mode (no databases)
+
+1. Run `vercel link` in the repository root, then set these production environment variables:
+
+   | Name | Value |
+   | --- | --- |
+   | `PORT` | `8080` |
+   | `DemoMode__Enabled` | `true` |
+   | `Swagger__Enabled` | `true` |
+
+2. Run `vercel deploy --prod`. That's all: on start, the API creates the SQLite schema and loads the Thai sample data.
+
+To try demo mode locally: `docker run -p 8080:8080 -e DemoMode__Enabled=true -e Swagger__Enabled=true <image built from Dockerfile.vercel>`.
+
+Demo mode builds the schema from the EF model (`EnsureCreated`), because the migrations are SQL Server only. The document-number upsert is written separately for SQLite, and SQLite allows one writer at a time, so concurrent issues still get unique, consecutive numbers. There is no `rowversion` on SQLite; overpayment is still prevented because each payment reads the balance inside a write transaction.
+
+## B. Real databases
+
+
 Runs the API on Vercel's free **Hobby** plan as a container function, with free databases:
 
 | Part | Service (free tier) | Limits that matter for a demo |

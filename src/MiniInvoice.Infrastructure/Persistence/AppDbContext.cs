@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Domain.Customers;
 using MiniInvoice.Domain.Documents;
@@ -31,5 +32,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     {
         // Money is always decimal(18,2); never let EF fall back to its default precision.
         configurationBuilder.Properties<decimal>().HavePrecision(18, 2);
+
+        if (Database.IsSqlite())
+        {
+            // SQLite cannot compare or sort DateTimeOffset. All values are UTC, so storing them as
+            // binary ticks keeps ORDER BY CreatedAt correct (demo mode only).
+            configurationBuilder.Properties<DateTimeOffset>().HaveConversion<DateTimeOffsetToBinaryConverter>();
+        }
     }
 }

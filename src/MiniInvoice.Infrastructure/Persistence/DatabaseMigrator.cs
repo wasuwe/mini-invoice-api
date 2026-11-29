@@ -15,6 +15,13 @@ public static class DatabaseMigrator
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        if (db.Database.IsSqlite())
+        {
+            // Demo mode: the migrations are written for SQL Server, so build the schema from the model.
+            await db.Database.EnsureCreatedAsync(cancellationToken);
+            return;
+        }
+
         await db.Database.MigrateAsync(cancellationToken);
         await MongoAuditLog.EnsureIndexesAsync(scope.ServiceProvider.GetRequiredService<IMongoDatabase>(), cancellationToken);
     }

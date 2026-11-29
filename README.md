@@ -105,5 +105,5 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - [x] Issuing and document numbering (`DocumentSequence`, concurrency)
 - [x] Payments with `Idempotency-Key`, voiding, MongoDB audit log
 - [x] Seed data and `.http` samples
-- [ ] Free demo on Vercel + Azure SQL free + MongoDB Atlas free: ready to deploy, see [docs/deploy-vercel.md](docs/deploy-vercel.md)
+- [x] Free demo on Vercel: https://mini-invoice-api.vercel.app/swagger (demo mode: SQLite + sample data, resets when idle). Real databases (Azure SQL free + Atlas free) are also documented; see [docs/deploy-vercel.md](docs/deploy-vercel.md)
 - [ ] AWS deployment

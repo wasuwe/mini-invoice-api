@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MiniInvoice.Application.Common;
 
@@ -11,6 +12,11 @@ internal sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
 
     // 547: foreign key or check constraint violation.
     private const int ConstraintViolationError = 547;
+
+    // SQLite (demo mode): SQLITE_CONSTRAINT and its UNIQUE / PRIMARYKEY extended codes.
+    private const int SqliteConstraint = 19;
+    private const int SqliteUnique = 2067;
+    private const int SqlitePrimaryKey = 1555;
 
     public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
     {
@@ -44,6 +50,14 @@ internal sealed class UnitOfWork(AppDbContext db) : IUnitOfWork
         {
             // The service checks uniqueness first; this covers two requests racing past that check.
             throw new ConflictException("The record conflicts with an existing one.", ex);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: SqliteUnique or SqlitePrimaryKey })
+        {
+            throw new ConflictException("The record conflicts with an existing one.", ex);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteErrorCode: SqliteConstraint })
+        {
+            throw new ConflictException("The record is referenced by other records or breaks a data constraint.", ex);
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: ConstraintViolationError })
         {

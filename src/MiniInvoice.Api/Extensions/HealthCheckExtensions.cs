@@ -10,9 +10,15 @@ public static class HealthCheckExtensions
 
     public static IServiceCollection AddAppHealthChecks(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddHealthChecks()
-            .AddSqlServer(configuration.GetConnectionString("SqlServer")!, name: "sqlserver", tags: [ReadyTag])
-            .AddMongoDb(sp => sp.GetRequiredService<IMongoClient>(), name: "mongodb", tags: [ReadyTag]);
+        var checks = services.AddHealthChecks();
+
+        // Demo mode has no external databases to check; readiness is the same as liveness.
+        if (!configuration.GetValue<bool>("DemoMode:Enabled"))
+        {
+            checks
+                .AddSqlServer(configuration.GetConnectionString("SqlServer")!, name: "sqlserver", tags: [ReadyTag])
+                .AddMongoDb(sp => sp.GetRequiredService<IMongoClient>(), name: "mongodb", tags: [ReadyTag]);
+        }
 
         return services;
     }
