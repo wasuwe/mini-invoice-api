@@ -1,0 +1,15 @@
+# Copy to terraform.tfvars (git-ignored) and adjust.
+# Do NOT put the MongoDB connection string here; pass it as an environment variable:
+#   export TF_VAR_mongo_connection_string='mongodb+srv://user:pass@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority'
+
+aws_region  = "ap-southeast-1"
+environment = "prod"
+
+# owner/repo that may deploy from GitHub Actions (empty to skip the deploy role)
+github_repository = "wasuwe/mini-invoice-api"
+
+# Optional HTTPS: an ACM certificate in the same region for your domain
+# certificate_arn = "arn:aws:acm:ap-southeast-1:123456789012:certificate/..."
+
+# Set to false before `terraform destroy`
+db_deletion_protection = true

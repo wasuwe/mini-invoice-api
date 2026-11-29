@@ -1,0 +1,10 @@
+# Local Terraform working files and state (state contains the database password).
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan
+
+# Real variable files; terraform.tfvars.example is the committed template.
+*.tfvars
+!terraform.tfvars.example
