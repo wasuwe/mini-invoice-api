@@ -1,9 +1,12 @@
+using MiniInvoice.Application.Auth;
+using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
 using MiniInvoice.Domain.Invoices;
 using MiniInvoice.Domain.Payments;
+using MiniInvoice.Domain.Users;
 
 namespace MiniInvoice.Api.Seeding;
 
@@ -22,15 +25,33 @@ public sealed class SampleDataSeeder(
     InvoiceService invoices,
     PaymentService payments,
     ICustomerRepository customerRepository,
+    IUserRepository userRepository,
+    IPasswordHasher passwordHasher,
+    IUnitOfWork unitOfWork,
+    IConfiguration configuration,
     TimeProvider clock,
     ILogger<SampleDataSeeder> logger)
 {
     /// <summary>Tax ID of the first sample customer; its presence means the data is already seeded.</summary>
     public const string MarkerTaxId = "0105536000313";
 
+    /// <summary>Password of the sample users unless <c>Auth:DemoPassword</c> overrides it.</summary>
+    public const string DefaultDemoPassword = "Demo@1234";
+
+    /// <summary>The sample users, one per role: admin@demo.local, accountant@demo.local, ...</summary>
+    public static readonly IReadOnlyList<(string Email, string Name, UserRole Role)> DemoUsers =
+    [
+        ("admin@demo.local", "สมศักดิ์ ผู้ดูแลระบบ", UserRole.Admin),
+        ("accountant@demo.local", "วิภา ฝ่ายบัญชี", UserRole.Accountant),
+        ("sales@demo.local", "ธนพล ฝ่ายขาย", UserRole.Sales),
+        ("auditor@demo.local", "กมลา ผู้ตรวจสอบ", UserRole.Auditor),
+    ];
+
     /// <returns>True if data was added, false if it was already there.</returns>
     public async Task<bool> SeedAsync(CancellationToken ct = default)
     {
+        await SeedUsersAsync(ct);
+
         if (await customerRepository.ExistsAsync(MarkerTaxId, "00000", excludeId: null, ct))
         {
             logger.LogInformation("Sample data already present; skipping seed");
@@ -108,6 +129,31 @@ public sealed class SampleDataSeeder(
 
         logger.LogInformation("Seeded sample data: 4 customers, 5 products, 5 invoices");
         return true;
+    }
+
+    /// <summary>Adds any missing sample user (idempotent per email).</summary>
+    private async Task SeedUsersAsync(CancellationToken ct)
+    {
+        var password = configuration["Auth:DemoPassword"] is { Length: > 0 } configured ? configured : DefaultDemoPassword;
+        var added = 0;
+        foreach (var (email, name, role) in DemoUsers)
+        {
+            if (await userRepository.FindByEmailAsync(email, ct) is not null)
+            {
+                continue;
+            }
+
+            var user = new AppUser(email, name, role, clock.GetUtcNow());
+            user.SetPasswordHash(passwordHasher.Hash(user, password));
+            userRepository.Add(user);
+            added++;
+        }
+
+        if (added > 0)
+        {
+            await unitOfWork.SaveChangesAsync(ct);
+            logger.LogInformation("Seeded {Count} demo users", added);
+        }
     }
 }
 

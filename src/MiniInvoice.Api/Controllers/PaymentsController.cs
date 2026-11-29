@@ -1,10 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniInvoice.Api.Security;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Payments;
 
 namespace MiniInvoice.Api.Controllers;
 
 [ApiController]
+[Authorize(Policies.Read)]
 [Route("api/v1/invoices/{invoiceId:guid}/payments")]
 [Produces("application/json")]
 public sealed class PaymentsController(PaymentService payments) : ControllerBase
@@ -28,6 +31,7 @@ public sealed class PaymentsController(PaymentService payments) : ControllerBase
     /// for each payment and reuse it when retrying: a retry returns the original payment with
     /// <c>Idempotent-Replayed: true</c> instead of recording it twice.
     /// </summary>
+    [Authorize(Policies.Accounting)]
     [HttpPost]
     [ProducesResponseType<PaymentResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
