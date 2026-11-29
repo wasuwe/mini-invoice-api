@@ -14,7 +14,7 @@ namespace MiniInvoice.IntegrationTests;
 /// The same API in demo mode: SQLite file + in-memory audit log, no Docker needed.
 /// Proves the demo on Vercel behaves like the real thing, including numbering under concurrency.
 /// </summary>
-public sealed class DemoApiFactory : WebApplicationFactory<Program>
+public class DemoApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"mini-invoice-demo-test-{Guid.NewGuid():N}.db");
 
@@ -24,6 +24,14 @@ public sealed class DemoApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("DemoMode:Enabled", "true");
         builder.UseSetting("DemoMode:DatabasePath", _databasePath);
         builder.UseSetting("Swagger:Enabled", "true");
+
+        // These tests create many records quickly; RateLimitTests covers the limiter.
+        builder.UseSetting("RateLimiting:Enabled", "false");
+        ConfigureMore(builder);
+    }
+
+    protected virtual void ConfigureMore(IWebHostBuilder builder)
+    {
     }
 
     protected override void Dispose(bool disposing)
@@ -55,6 +63,18 @@ public class DemoModeTests(DemoApiFactory factory) : IClassFixture<DemoApiFactor
         var invoices = await _client.GetFromJsonAsync<PageDto<SummaryDto>>("/api/v1/invoices?pageSize=100", Json);
         invoices!.Items.Select(i => i.Status).Should().Contain(["Draft", "Issued", "Paid", "Void"]);
         invoices.Items.Select(i => i.CreatedAt).Should().BeInDescendingOrder("newest first must work on SQLite too");
+    }
+
+    [Fact]
+    public async Task Root_serves_the_demo_page_and_its_assets()
+    {
+        var page = await _client.GetAsync("/");
+
+        page.StatusCode.Should().Be(HttpStatusCode.OK);
+        page.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
+        (await page.Content.ReadAsStringAsync()).Should().Contain("Mini Invoice").And.Contain("app.js");
+        (await _client.GetAsync("/app.js")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _client.GetAsync("/app.css")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

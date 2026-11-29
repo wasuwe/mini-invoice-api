@@ -8,6 +8,7 @@ using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
 using MiniInvoice.Infrastructure.Audit;
+using MiniInvoice.Infrastructure.Documents;
 using MiniInvoice.Infrastructure.Persistence;
 using MiniInvoice.Infrastructure.Persistence.Repositories;
 using MongoDB.Driver;
@@ -25,6 +26,9 @@ public static class DependencyInjection
         services.AddScoped<IDocumentNumberGenerator, DocumentNumberGenerator>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IIdempotencyStore, IdempotencyStore>();
+
+        services.AddOptions<SellerOptions>().Bind(configuration.GetSection(SellerOptions.SectionName));
+        services.AddSingleton<IInvoiceDocumentRenderer, QuestPdfInvoiceRenderer>();
 
         var demo = configuration.GetSection(DemoModeOptions.SectionName).Get<DemoModeOptions>() ?? new DemoModeOptions();
         services.AddSingleton(demo);

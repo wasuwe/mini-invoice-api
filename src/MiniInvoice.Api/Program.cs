@@ -9,7 +9,10 @@ using Serilog.Formatting.Compact;
 
 Log.Logger = new LoggerConfiguration()
     .WriteTo.Console(new RenderedCompactJsonFormatter())
-    .CreateBootstrapLogger();
+    // A plain logger, not CreateBootstrapLogger(): a bootstrap (reloadable) logger can be frozen
+    // only once per process, which breaks when tests start several hosts in parallel. The host
+    // builds its own configured logger below and replaces this one.
+    .CreateLogger();
 
 try
 {
@@ -39,6 +42,7 @@ try
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
     builder.Services.AddAppHealthChecks(builder.Configuration);
+    builder.Services.AddAppRateLimiting(builder.Configuration);
     builder.Services.AddScoped<SampleDataSeeder>();
 
     var app = builder.Build();
@@ -69,6 +73,7 @@ try
 
     app.UseExceptionHandler();
     app.UseStatusCodePages();
+    app.UseAppRateLimiting();
     app.UseSerilogRequestLogging();
 
     // Swagger is on in Development; a public demo can turn it on with Swagger__Enabled=true.
@@ -77,6 +82,10 @@ try
         app.UseSwagger();
         app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "Mini Invoice API v1"));
     }
+
+    // Demo UI (wwwroot/index.html) at "/".
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
 
     app.MapControllers();
     app.MapAppHealthChecks();
