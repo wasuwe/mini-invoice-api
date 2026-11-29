@@ -341,9 +341,9 @@ function pager(page, onPage) {
 }
 
 /** A table whose rows open a link (mouse or keyboard). */
-function table(columns, rows, { onRow, empty = "ไม่พบข้อมูล" } = {}) {
+function table(columns, rows, { onRow, empty = "ไม่พบข้อมูล", className = "" } = {}) {
   if (!rows.length) return h("div", { class: "empty" }, empty);
-  return h("div", { class: "table-wrap" }, h("table", {},
+  return h("div", { class: `table-wrap ${className}`.trim() }, h("table", {},
     h("thead", {}, h("tr", {}, columns.map((c) => h("th", { class: c.num ? "num" : null }, c.title)))),
     h("tbody", {}, rows.map((row) => h("tr", onRow ? {
       class: "clickable", tabindex: "0",
@@ -444,14 +444,29 @@ async function viewDashboard() {
 
 /** Single-series bar chart (SVG): rounded data-ends on the baseline, hover tooltip, last bar labeled. */
 function salesChart(months) {
-  const W = 640, H = 240, left = 48, right = 8, top = 22, bottom = 28;
+  const box = h("div", { class: "chart-box" });
+  let drawnAt = 0;
+  const observer = new ResizeObserver(() => {
+    if (!box.isConnected) return observer.disconnect();
+    const width = Math.round(box.clientWidth);
+    if (width && width !== drawnAt) {
+      drawnAt = width;
+      box.replaceChildren(drawSalesChart(months, width));
+    }
+  });
+  observer.observe(box);
+  return box;
+}
+
+function drawSalesChart(months, W) {
+  const H = W < 480 ? 200 : 240, left = 48, right = 8, top = 22, bottom = 28;
   const max = Math.max(...months.map((m) => m.total), 1);
   const nice = niceMax(max);
   const plotW = W - left - right, plotH = H - top - bottom;
   const slot = plotW / months.length, barW = Math.min(44, slot * 0.5);
   const y = (v) => top + plotH - (v / nice) * plotH;
 
-  const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "กราฟยอดขาย 6 เดือนล่าสุด" });
+  const svg = s("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": "กราฟยอดขาย 6 เดือนล่าสุด" });
   for (let i = 0; i <= 4; i++) {
     const v = (nice / 4) * i, yy = y(v);
     svg.append(s("line", { class: i === 0 ? "baseline" : "gridline", x1: left, x2: W - right, y1: yy, y2: yy }));
@@ -584,12 +599,13 @@ async function viewInvoice(id) {
         inv.notes ? h("div", { class: "muted" }, `หมายเหตุ: ${inv.notes}`) : null)),
     table([
       { title: "#", cell: (l) => l.lineNumber },
-      { title: "รายการ", cell: (l) => l.description },
+      { title: "รายการ", cell: (l) => [l.description, h("span", { class: "sub only-narrow" },
+        `${l.quantity} ${l.unit} × ${money(l.unitPrice)}${l.discount ? ` · ส่วนลด ${money(l.discount)}` : ""}`)] },
       { title: "จำนวน", num: true, cell: (l) => `${l.quantity} ${l.unit}` },
       { title: "ราคาต่อหน่วย", num: true, cell: (l) => money(l.unitPrice) },
       { title: "ส่วนลด", num: true, cell: (l) => (l.discount ? money(l.discount) : "—") },
       { title: "จำนวนเงิน", num: true, cell: (l) => money(l.amount) },
-    ], inv.lines),
+    ], inv.lines, { className: "doc-lines" }),
     h("div", { class: "totals" },
       h("span", {}, "รวมเป็นเงิน"), h("span", { class: "num" }, money(inv.subtotal)),
       inv.vatMode === "Inclusive" ? [h("span", {}, "มูลค่าก่อนภาษี"), h("span", { class: "num" }, money(inv.vatableAmount))] : null,
@@ -839,7 +855,7 @@ async function viewCustomer(id) {
       h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "อีเมล"), h("div", { class: "kpi-foot" }, c.email ?? "—")),
       h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "โทรศัพท์"), h("div", { class: "kpi-foot" }, c.phone ?? "—"))),
     card("รายการเดินบัญชีลูกหนี้ (Statement)", h("span", { class: "small muted" }, "ใบแจ้งหนี้ · รับชำระ · ใบลดหนี้"), table([
-      { title: "วันที่", cell: (l) => fmtDate(l.date) },
+      { title: "วันที่", nowrap: true, cell: (l) => fmtDate(l.date) },
       { title: "เอกสาร", cell: (l) => [h("span", { class: "doc-no" }, l.documentNumber), l.reference ? h("span", { class: "sub" }, `อ้างอิง ${l.reference}`) : null] },
       { title: "รายการ", cell: (l) => l.description },
       { title: "เดบิต", num: true, cell: (l) => (l.debit ? money(l.debit) : "") },
@@ -949,7 +965,7 @@ async function viewSalesTax() {
       h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "มูลค่าสินค้า/บริการ"), h("div", { class: "kpi-value" }, baht(r.totalVatableAmount)), h("div", { class: "kpi-foot" }, `${r.rows.length} เอกสาร`)),
       h("div", { class: "card kpi" }, h("div", { class: "kpi-label" }, "ภาษีขาย"), h("div", { class: "kpi-value" }, baht(r.totalVatAmount)), h("div", { class: "kpi-foot" }, "หักใบลดหนี้แล้ว"))),
     card(null, null, h("div", { class: "toolbar" }, h("span", { class: "muted small" }, "เดือนภาษี"), picker), table([
-      { title: "วันที่", cell: (x) => fmtDate(x.date) },
+      { title: "วันที่", nowrap: true, cell: (x) => fmtDate(x.date) },
       { title: "เลขที่", cell: (x) => [h("span", { class: "doc-no" }, x.documentNumber), x.reference ? h("span", { class: "sub" }, `อ้างอิง ${x.reference}`) : null] },
       { title: "ประเภท", cell: (x) => [TYPE[x.documentType] ?? x.documentType, x.void ? [" ", pill("Void")] : null] },
       { title: "ผู้ซื้อ", cell: (x) => [x.customerName, h("span", { class: "sub" }, `${taxIdFmt(x.customerTaxId)} · ${branchFmt(x.customerBranchCode)}`)] },
