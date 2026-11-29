@@ -5,6 +5,7 @@ using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
+using MiniInvoice.Application.Reports;
 
 namespace MiniInvoice.Application;
 
@@ -21,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<InvoiceDocumentService>();
         services.AddScoped<PaymentService>();
         services.AddScoped<CreditNoteService>();
+        services.AddScoped<SalesTaxReportService>();
 
         return services;
     }
