@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using MiniInvoice.Infrastructure.Audit;
 using MongoDB.Driver;
@@ -46,9 +48,9 @@ public static class DatabaseMigrator
             {
                 // EnsureCreated() skips everything if the database has ANY table, and hosted Postgres
                 // often has some already (Neon Auth adds a neon_auth schema). Check for our own table.
-                if (migrate && !await ScalarAsync<bool>(lockConnection, "SELECT to_regclass('public.\"Invoice\"') IS NOT NULL", cancellationToken))
+                if (migrate)
                 {
-                    await db.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(cancellationToken);
+                    await CreateMissingTablesAsync(db, lockConnection, cancellationToken);
                 }
 
                 if (seed is not null)
@@ -83,10 +85,50 @@ public static class DatabaseMigrator
         }
     }
 
-    private static async Task<T> ScalarAsync<T>(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)
+    /// <summary>
+    /// Creates the model's tables that the database does not have yet, with their indexes and
+    /// foreign keys - the whole schema on an empty database, only the new tables after an update.
+    /// Purely additive: existing tables and their data are never touched.
+    /// </summary>
+    /// <remarks>
+    /// EnsureCreated() skips everything if the database has ANY table, and hosted Postgres often
+    /// has some already (Neon Auth adds a neon_auth schema), so the check is per table of ours.
+    /// </remarks>
+    internal static async Task<IReadOnlyList<string>> CreateMissingTablesAsync(AppDbContext db, NpgsqlConnection connection, CancellationToken cancellationToken)
     {
-        await using var command = new NpgsqlCommand(sql, connection);
-        return (T)(await command.ExecuteScalarAsync(cancellationToken))!;
+        var existing = new HashSet<string>(StringComparer.Ordinal);
+        await using (var command = new NpgsqlCommand("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", connection))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                existing.Add(reader.GetString(0));
+            }
+        }
+
+        var model = db.GetService<IDesignTimeModel>().Model;
+        var missing = model.GetRelationalModel().Tables.Where(t => t.Schema is null or "public" && !existing.Contains(t.Name)).Select(t => t.Name).ToHashSet();
+        if (missing.Count == 0)
+        {
+            return [];
+        }
+
+        // The full "create everything" diff, narrowed to the missing tables and their indexes.
+        var operations = db.GetService<IMigrationsModelDiffer>().GetDifferences(null, model.GetRelationalModel())
+            .Where(op => op switch
+            {
+                CreateTableOperation t => missing.Contains(t.Name),
+                CreateIndexOperation i => missing.Contains(i.Table),
+                AddForeignKeyOperation f => missing.Contains(f.Table),
+                _ => false,
+            })
+            .ToList();
+        foreach (var statement in db.GetService<IMigrationsSqlGenerator>().Generate(operations, model))
+        {
+            await ExecuteAsync(connection, statement.CommandText, cancellationToken);
+        }
+
+        return [.. missing.Order()];
     }
 
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)

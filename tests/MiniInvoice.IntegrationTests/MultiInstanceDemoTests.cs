@@ -72,6 +72,34 @@ public class MultiInstanceDemoTests(PostgresContainerFixture postgres) : IClassF
         invoices!.TotalCount.Should().Be(5, "the schema was created and seeded despite the foreign tables");
     }
 
+    [Fact]
+    public async Task Database_from_an_older_release_gets_the_new_tables_and_keeps_its_data()
+    {
+        // The live demo database was created before CompanyProfile/ApprovalRequest existed; a new
+        // release must add them without touching what is already there.
+        await using var container = PostgresDemoSettings.NewContainer();
+        await container.StartAsync();
+        var connectionString = container.GetConnectionString();
+        await using (var first = new PostgresDemoHost(connectionString))
+        {
+            (await first.CreateClient().GetFromJsonAsync<PageDto>("/api/v1/invoices"))!.TotalCount.Should().Be(5);
+        }
+
+        await using (var connection = new Npgsql.NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            await using var drop = new Npgsql.NpgsqlCommand("""DROP TABLE "ApprovalRequest"; DROP TABLE "CompanyProfile";""", connection);
+            await drop.ExecuteNonQueryAsync();
+        }
+
+        await using var upgraded = new PostgresDemoHost(connectionString);
+        var client = upgraded.CreateClient();
+
+        (await client.GetFromJsonAsync<PageDto>("/api/v1/invoices"))!.TotalCount.Should().Be(5, "existing data is kept");
+        (await client.GetAsync("/api/v1/settings")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/api/v1/approvals")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Theory]
     [InlineData(
         "postgresql://neondb_owner:p%40ss@ep-cool-1.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
