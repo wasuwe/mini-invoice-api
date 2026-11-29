@@ -376,7 +376,7 @@ async function route() {
   const match = ROUTES.map(([re, fn]) => [re.exec(hash), fn]).find(([m]) => m);
   if (!match) { location.hash = "#/dashboard"; return; }
 
-  document.getElementById("app").classList.remove("nav-open");
+  setNavOpen(false);
   renderNav(hash);
   const token = ++renderToken;
   view().replaceChildren(h("div", { class: "loading" }, "กำลังโหลด…"));
@@ -1156,7 +1156,24 @@ document.getElementById("login-form").addEventListener("submit", (e) => {
   signIn("auth/login", { email: document.getElementById("login-email").value, password: document.getElementById("login-password").value });
 });
 document.getElementById("logout-btn").addEventListener("click", () => signOut());
-document.getElementById("menu-toggle").addEventListener("click", () => document.getElementById("app").classList.toggle("nav-open"));
+/** Small screens: the sidebar is a drawer. It closes with ✕, a tap outside, Esc, or choosing any menu item. */
+function setNavOpen(open) {
+  const app = document.getElementById("app");
+  const toggle = document.getElementById("menu-toggle");
+  const wasOpen = app.classList.contains("nav-open");
+  app.classList.toggle("nav-open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  document.body.classList.toggle("no-scroll", open);
+  if (open && !wasOpen) document.getElementById("nav-close").focus();
+  if (!open && wasOpen && document.activeElement?.closest(".sidebar")) toggle.focus();
+}
+document.getElementById("menu-toggle").addEventListener("click", () => setNavOpen(!document.getElementById("app").classList.contains("nav-open")));
+document.getElementById("nav-close").addEventListener("click", () => setNavOpen(false));
+document.getElementById("nav-scrim").addEventListener("click", () => setNavOpen(false));
+document.getElementById("nav").addEventListener("click", (e) => { if (e.target.closest("a")) setNavOpen(false); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.getElementById("app").classList.contains("nav-open") && !document.querySelector("dialog[open]")) setNavOpen(false);
+});
 window.addEventListener("hashchange", route);
 
 if (session && new Date(session.expiresAt) > new Date()) startApp();
