@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentValidation;
 using FluentValidation.Results;
 using MiniInvoice.Application.Common;
@@ -15,7 +16,9 @@ public sealed class InvoiceService(
     IProductRepository products,
     IUnitOfWork unitOfWork,
     IDocumentNumberGenerator documentNumbers,
+    IAuditLog audit,
     IValidator<InvoiceRequest> validator,
+    IValidator<VoidInvoiceRequest> voidValidator,
     IValidator<PageQuery> pageValidator,
     TimeProvider clock)
 {
@@ -40,6 +43,7 @@ public sealed class InvoiceService(
 
         invoices.Add(invoice);
         await unitOfWork.SaveChangesAsync(ct);
+        await AuditAsync(invoice, "DraftCreated", ct);
         return InvoiceResponse.From(invoice);
     }
 
@@ -52,6 +56,7 @@ public sealed class InvoiceService(
             customer, request.VatMode, request.WithholdingTaxRate, request.DueDate, request.Notes, lines, clock.GetUtcNow());
 
         await unitOfWork.SaveChangesAsync(ct);
+        await AuditAsync(invoice, "DraftUpdated", ct);
         return InvoiceResponse.From(invoice);
     }
 
@@ -61,6 +66,68 @@ public sealed class InvoiceService(
         var invoice = await FindDraftOrThrowAsync(id, ct);
         invoices.Remove(invoice);
         await unitOfWork.SaveChangesAsync(ct);
+        await AuditAsync(invoice, "DraftDeleted", ct);
+    }
+
+    /// <summary>
+    /// Voids an issued invoice that has no payments. It keeps its document number, so the
+    /// running numbers stay continuous.
+    /// </summary>
+    public async Task<InvoiceResponse> VoidAsync(Guid id, VoidInvoiceRequest request, CancellationToken ct = default)
+    {
+        await voidValidator.EnsureValidAsync(request, ct);
+        var invoice = await FindOrThrowAsync(id, ct);
+
+        if (invoice.Status != InvoiceStatus.Issued)
+        {
+            throw new ConflictException(invoice.Status == InvoiceStatus.Draft
+                ? "Drafts are not voided; delete the draft instead."
+                : $"Invoice is {invoice.Status} and cannot be voided.");
+        }
+
+        if (invoice.AmountPaid != 0)
+        {
+            throw new ConflictException($"Invoice {invoice.DocumentNumber} has payments and cannot be voided.");
+        }
+
+        invoice.Void(request.Reason, clock.GetUtcNow());
+        await unitOfWork.SaveChangesAsync(ct);
+        await AuditAsync(invoice, "Voided", ct, ("reason", invoice.VoidReason));
+        return InvoiceResponse.From(invoice);
+    }
+
+    public async Task<PagedResult<AuditEntryResponse>> AuditTrailAsync(Guid id, PageQuery query, CancellationToken ct = default)
+    {
+        await pageValidator.EnsureValidAsync(query, ct);
+        _ = await FindOrThrowAsync(id, ct);
+        return (await audit.ListAsync(AuditEntityType, id.ToString(), query, ct)).Map(AuditEntryResponse.From);
+    }
+
+    private const string AuditEntityType = "Invoice";
+
+    private Task AuditAsync(Invoice invoice, string action, CancellationToken ct, params (string Key, string? Value)[] extra)
+    {
+        var details = new Dictionary<string, string>
+        {
+            ["status"] = invoice.Status.ToString(),
+            ["total"] = invoice.Total.ToString(CultureInfo.InvariantCulture),
+            ["amountDue"] = invoice.AmountDue.ToString(CultureInfo.InvariantCulture),
+        };
+
+        if (invoice.DocumentNumber is not null)
+        {
+            details["documentNumber"] = invoice.DocumentNumber;
+        }
+
+        foreach (var (key, value) in extra)
+        {
+            if (value is not null)
+            {
+                details[key] = value;
+            }
+        }
+
+        return audit.WriteAsync(new AuditEntry(AuditEntityType, invoice.Id.ToString(), action, clock.GetUtcNow(), details), ct);
     }
 
     /// <summary>
@@ -86,6 +153,7 @@ public sealed class InvoiceService(
             await unitOfWork.SaveChangesAsync(txCt);
         }, ct);
 
+        await AuditAsync(invoice, "Issued", ct);
         return InvoiceResponse.From(invoice);
     }
 

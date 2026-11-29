@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
+using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
 
 namespace MiniInvoice.Application;
@@ -16,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<CustomerService>();
         services.AddScoped<ProductService>();
         services.AddScoped<InvoiceService>();
+        services.AddScoped<PaymentService>();
 
         return services;
     }

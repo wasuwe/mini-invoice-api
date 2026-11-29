@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
+using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
 using MiniInvoice.Infrastructure.Audit;
 using MiniInvoice.Infrastructure.Persistence;
@@ -29,6 +30,9 @@ public static class DependencyInjection
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IInvoiceRepository, InvoiceRepository>();
         services.AddScoped<IDocumentNumberGenerator, DocumentNumberGenerator>();
+        services.AddScoped<IPaymentRepository, PaymentRepository>();
+        services.AddScoped<IIdempotencyStore, IdempotencyStore>();
+        services.AddSingleton<IAuditLog, MongoAuditLog>();
 
         services.AddOptions<MongoOptions>()
             .Bind(configuration.GetSection(MongoOptions.SectionName))

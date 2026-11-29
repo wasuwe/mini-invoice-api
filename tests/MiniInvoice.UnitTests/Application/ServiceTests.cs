@@ -15,6 +15,7 @@ public class ServiceTests
     private readonly FakeInvoices _invoices = new();
     private readonly FakeUnitOfWork _uow = new();
     private readonly FakeDocumentNumbers _numbers = new();
+    private readonly FakeAuditLog _audit = new();
 
     private CustomerService Customers() =>
         new(_customers, _invoices, _uow, new CustomerRequestValidator(), new PageQueryValidator(), TimeProvider.System);
@@ -23,7 +24,7 @@ public class ServiceTests
         new(_products, _invoices, _uow, new ProductRequestValidator(), new PageQueryValidator(), TimeProvider.System);
 
     private InvoiceService Invoices() =>
-        new(_invoices, _customers, _products, _uow, _numbers, new InvoiceRequestValidator(), new PageQueryValidator(), TimeProvider.System);
+        new(_invoices, _customers, _products, _uow, _numbers, _audit, new InvoiceRequestValidator(), new VoidInvoiceRequestValidator(), new PageQueryValidator(), TimeProvider.System);
 
     // ---------- customers & products ----------
 
