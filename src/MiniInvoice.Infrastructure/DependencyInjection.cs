@@ -18,8 +18,14 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var sqlConnectionString = configuration.GetConnectionString("SqlServer")
-            ?? throw new InvalidOperationException("Connection string 'SqlServer' is not configured.");
+        // Empty counts as missing: appsettings.json ships "" so a forgotten environment variable
+        // (e.g. on Vercel) fails here with a clear message instead of later inside a health check.
+        var sqlConnectionString = configuration.GetConnectionString("SqlServer");
+        if (string.IsNullOrWhiteSpace(sqlConnectionString))
+        {
+            throw new InvalidOperationException(
+                "Connection string 'SqlServer' is not configured. Set ConnectionStrings__SqlServer.");
+        }
 
         services.AddDbContext<AppDbContext>(options => options.UseSqlServer(
             sqlConnectionString,

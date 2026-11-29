@@ -65,6 +65,13 @@ Both run `--migrate --seed`, which applies the EF Core migrations, creates the M
 3. Deploy to production: push to the production branch, or run `vercel deploy --prod`.
 4. Open `https://<project>.vercel.app/health/ready`. The first call may be slow (see above). Then try `/swagger`, or set `@baseUrl` in `src/MiniInvoice.Api/MiniInvoice.Api.http` to the Vercel URL.
 
+## Notes from the first real deploy
+
+- **The first deployment of a new project goes to production.** Even a plain `vercel deploy` (without `--prod`) is aliased to `https://<project>.vercel.app`. Set the environment variables before the first deploy.
+- **URLs of individual deployments are behind Vercel Authentication** (they return 302 to a login page). The production alias `<project>.vercel.app` is public. To test a protected URL from a terminal, use `vercel curl <path> --deployment <url>`.
+- **The app refuses to start if `ConnectionStrings__SqlServer` or `Mongo__ConnectionString` is missing**, and the runtime logs (`vercel logs <url>`) say which one.
+- **`vercel link` may fail to connect the GitHub repository** if the Vercel GitHub App has no access to it. CLI deploys still work. To deploy on every push, grant the app access, then run `vercel git connect`.
+
 ## Costs to watch
 
 - Vercel Container Registry stores the image at $0.10/GB. The image is about 100–200 MB; check the Hobby allowance on the [limits page](https://vercel.com/docs/container-registry/limits-and-pricing).
