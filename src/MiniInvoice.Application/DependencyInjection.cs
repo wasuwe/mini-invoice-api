@@ -7,6 +7,7 @@ using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
 using MiniInvoice.Application.Reports;
+using MiniInvoice.Application.Settings;
 
 namespace MiniInvoice.Application;
 
@@ -26,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<SalesTaxReportService>();
         services.AddScoped<DashboardService>();
         services.AddScoped<AuthService>();
+        services.AddScoped<SettingsService>();
 
         return services;
     }

@@ -8,6 +8,7 @@ using MiniInvoice.Domain.Documents;
 using MiniInvoice.Domain.Invoices;
 using MiniInvoice.Domain.Payments;
 using MiniInvoice.Domain.Products;
+using MiniInvoice.Domain.Settings;
 using MiniInvoice.Domain.Users;
 
 namespace MiniInvoice.Infrastructure.Persistence;
@@ -29,6 +30,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AuditOutboxMessage> AuditOutbox => Set<AuditOutboxMessage>();
 
     public DbSet<AppUser> Users => Set<AppUser>();
+
+    public DbSet<CompanyProfile> CompanyProfiles => Set<CompanyProfile>();
 
     public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
 

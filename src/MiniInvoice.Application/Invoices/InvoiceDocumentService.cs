@@ -4,7 +4,7 @@ using MiniInvoice.Domain.Invoices;
 namespace MiniInvoice.Application.Invoices;
 
 /// <summary>Printable documents for invoices.</summary>
-public sealed class InvoiceDocumentService(IInvoiceRepository invoices, IInvoiceDocumentRenderer renderer)
+public sealed class InvoiceDocumentService(IInvoiceRepository invoices, IInvoiceDocumentRenderer renderer, Settings.SettingsService settings)
 {
     /// <summary>
     /// Tax invoice PDF. Drafts render with a "ฉบับร่าง" watermark and void invoices with "ยกเลิก",
@@ -17,6 +17,7 @@ public sealed class InvoiceDocumentService(IInvoiceRepository invoices, IInvoice
             ? $"draft-{invoice.Id.ToString()[..8]}.pdf"
             : $"{invoice.DocumentNumber}.pdf";
 
-        return new InvoiceDocument(renderer.RenderPdf(InvoiceResponse.From(invoice)), fileName, "application/pdf");
+        var seller = await settings.GetCompanyAsync(ct);
+        return new InvoiceDocument(renderer.RenderPdf(InvoiceResponse.From(invoice), seller), fileName, "application/pdf");
     }
 }
