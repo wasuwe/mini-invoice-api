@@ -27,7 +27,8 @@ try
 
     builder.Services.AddControllers()
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-    builder.Services.AddProblemDetails();
+    builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+        context.ProblemDetails.Extensions["correlationId"] = context.HttpContext.TraceIdentifier);
     builder.Services.AddExceptionHandler<ProblemDetailsExceptionHandler>();
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(options =>
@@ -86,6 +87,8 @@ try
         return;
     }
 
+    // First, so even errors and rejected requests carry the id.
+    app.UseMiddleware<CorrelationIdMiddleware>();
     app.UseExceptionHandler();
     app.UseStatusCodePages();
     app.UseAppRateLimiting();
