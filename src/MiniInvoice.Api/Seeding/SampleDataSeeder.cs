@@ -169,7 +169,15 @@ public static class SampleDataSeederExtensions
 {
     public static async Task SeedSampleDataAsync(this IServiceProvider services, CancellationToken ct = default)
     {
-        await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<SampleDataSeeder>().SeedAsync(ct);
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SampleDataSeeder>().SeedAsync(ct);
+        }
+
+        // Earlier months for trends, aging and monthly reports; also back-fills older databases.
+        await using (var scope = services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SampleHistorySeeder>().SeedAsync(ct);
+        }
     }
 }
