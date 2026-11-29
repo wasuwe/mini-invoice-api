@@ -113,7 +113,28 @@ const hideTip = () => { tooltipEl().hidden = true; };
 
 // ---------------------------------------------------------------- API
 
-class ApiError extends Error {}
+class ApiError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+// Server messages are English and may contain ids; map the common ones to plain Thai.
+function friendlyMessage(status, problem) {
+  if (status === 404) return "ไม่พบข้อมูลที่ต้องการ อาจถูกลบไปแล้วหรือลิงก์ไม่ถูกต้อง";
+  if (status === 409) {
+    const detail = problem?.detail ?? "";
+    if (/changed by someone else/i.test(detail)) return "ข้อมูลนี้เพิ่งถูกแก้ไขโดยผู้ใช้อื่น กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง";
+    if (/already exists/i.test(detail)) return "ข้อมูลนี้มีอยู่ในระบบแล้ว";
+    if (/used by invoices|referenced/i.test(detail)) return "ข้อมูลนี้ถูกใช้ในใบแจ้งหนี้แล้วจึงลบไม่ได้ ให้ปิดใช้งานแทน";
+    if (/only drafts/i.test(detail)) return "ทำรายการนี้ได้เฉพาะใบร่างเท่านั้น";
+    if (/has payments/i.test(detail)) return "ใบนี้มีการรับชำระแล้ว จึงยกเลิกไม่ได้ ให้ออกใบลดหนี้แทน";
+    if (/credit notes/i.test(detail)) return "ใบนี้มีใบลดหนี้แล้ว จึงยกเลิกไม่ได้";
+    if (/fully paid/i.test(detail)) return "ใบนี้ชำระครบแล้ว";
+    return "ไม่สามารถทำรายการได้ เนื่องจากสถานะของเอกสารไม่อนุญาต";
+  }
+  if (status === 422) return "คำขอนี้ถูกส่งไปแล้วด้วยข้อมูลที่ต่างกัน กรุณาปิดหน้าต่างแล้วทำรายการใหม่";
+  if (status >= 500) return "ระบบขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้ง";
+  return null;
+}
 
 async function api(path, { method = "GET", body, headers = {}, raw = false } = {}) {
   const response = await fetch(`${API}/${path}`, {
@@ -136,7 +157,7 @@ async function api(path, { method = "GET", body, headers = {}, raw = false } = {
     if (response.status === 403) throw new ApiError(`บทบาท${ROLE[role()] ?? ""}ไม่มีสิทธิ์ทำรายการนี้`);
     if (response.status === 429) throw new ApiError("มีการเรียกใช้งานถี่เกินไป กรุณารอสักครู่");
     const fieldErrors = problem?.errors ? Object.values(problem.errors).flat().join(" ") : "";
-    throw new ApiError(fieldErrors || problem?.detail || problem?.title || `เกิดข้อผิดพลาด (HTTP ${response.status})`);
+    throw new ApiError(fieldErrors || friendlyMessage(response.status, problem) || problem?.detail || "ไม่สามารถทำรายการได้", response.status);
   }
 
   if (raw) return response;
@@ -306,8 +327,23 @@ async function route() {
       window.scrollTo(0, 0);
     }
   } catch (e) {
-    if (token === renderToken) view().replaceChildren(h("div", { class: "banner banner-bad" }, e.message));
+    if (token === renderToken) view().replaceChildren(errorPage(e, hash));
   }
+}
+
+/** Full-page error state with a way forward, instead of a raw message. */
+function errorPage(error, hash) {
+  const section = hash.split("/")[1] ?? "dashboard";
+  const back = { invoices: ["กลับไปหน้าใบแจ้งหนี้", "#/invoices"], customers: ["กลับไปหน้าลูกค้า", "#/customers"] }[section]
+    ?? ["กลับไปหน้าภาพรวม", "#/dashboard"];
+  const notFound = error.status === 404;
+  return h("div", { class: "card state" },
+    h("div", { class: "state-icon", "aria-hidden": "true" }, notFound ? "?" : "!"),
+    h("h1", { class: "state-title" }, notFound ? "ไม่พบข้อมูล" : "โหลดข้อมูลไม่สำเร็จ"),
+    h("p", { class: "muted" }, error.message),
+    h("div", { class: "actions" },
+      h("a", { class: "btn btn-primary", href: back[1] }, back[0]),
+      notFound ? null : h("button", { type: "button", class: "btn", onclick: () => route() }, "ลองอีกครั้ง")));
 }
 
 const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
