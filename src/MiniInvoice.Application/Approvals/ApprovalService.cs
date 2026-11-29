@@ -42,6 +42,9 @@ public interface IApprovalRepository
 
     Task<bool> AnyPendingAsync(Guid invoiceId, ApprovalKind kind, CancellationToken cancellationToken = default);
 
+    /// <summary>Pending requests of one invoice, tracked for update.</summary>
+    Task<IReadOnlyList<ApprovalRequest>> PendingForInvoiceAsync(Guid invoiceId, CancellationToken cancellationToken = default);
+
     /// <summary>Newest first.</summary>
     Task<PagedResult<ApprovalRequest>> ListAsync(ApprovalStatus? status, Guid? invoiceId, PageQuery query, CancellationToken cancellationToken = default);
 
@@ -129,6 +132,13 @@ public sealed class ApprovalService(
             {
                 invoice.Void(approval.Reason, now);
                 Audit(invoice.Id, "Voided", now, approval, ("reason", approval.Reason));
+
+                // Nothing else can happen to a void invoice: close its other open requests.
+                foreach (var other in (await approvals.PendingForInvoiceAsync(invoice.Id, txCt)).Where(o => o.Id != approval.Id))
+                {
+                    other.Reject(currentUser.UserId, currentUser.Name, "Invoice was voided.", now);
+                    Audit(invoice.Id, "ApprovalRejected", now, other, ("note", "Invoice was voided."));
+                }
             }
             else
             {

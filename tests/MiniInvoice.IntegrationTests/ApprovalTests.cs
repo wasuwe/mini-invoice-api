@@ -51,6 +51,23 @@ public abstract class ApprovalTests<TFactory>(TFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task Approving_a_void_closes_the_invoices_other_open_requests()
+    {
+        var accountant = As(UserRole.Accountant);
+        var invoiceId = await IssuedInvoiceAsync(accountant, 50_000m);
+        var credit = await RequestAsync(accountant, new { kind = "CreditNote", invoiceId, amount = 20_000m, reason = "return" });
+        var voidRequest = await RequestAsync(accountant, new { kind = "VoidInvoice", invoiceId, reason = "wrong customer" });
+
+        (await As(UserRole.Admin).PostAsJsonAsync($"/api/v1/approvals/{voidRequest.Id}/approve", new { note = "ok" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var all = await accountant.GetFromJsonAsync<JsonElement>($"/api/v1/approvals?invoiceId={invoiceId}", Json);
+        var creditStatus = all.GetProperty("items").EnumerateArray().Single(a => a.GetProperty("id").GetGuid() == credit.Id);
+        creditStatus.GetProperty("status").GetString().Should().Be("Rejected");
+        creditStatus.GetProperty("decisionNote").GetString().Should().Contain("voided");
+    }
+
+    [Fact]
     public async Task Small_credit_notes_go_straight_through_large_ones_need_approval()
     {
         var accountant = As(UserRole.Accountant);
