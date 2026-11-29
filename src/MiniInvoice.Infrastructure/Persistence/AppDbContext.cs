@@ -32,6 +32,28 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
+
+        if (Database.IsNpgsql())
+        {
+            AdjustForPostgres(modelBuilder);
+        }
+    }
+
+    /// <summary>
+    /// The configurations are written for SQL Server. Postgres has no <c>rowversion</c> and does not
+    /// accept [bracket] identifiers in raw SQL, so those parts are restated here.
+    /// </summary>
+    private static void AdjustForPostgres(ModelBuilder modelBuilder)
+    {
+        var invoice = modelBuilder.Entity<Invoice>();
+        invoice.Ignore(i => i.RowVersion);
+        // xmin is Postgres' built-in row version: a concurrent edit still fails instead of overwriting.
+        invoice.Property<uint>("xmin").IsRowVersion();
+        invoice.HasIndex(i => i.DocumentNumber).IsUnique().HasFilter("\"DocumentNumber\" IS NOT NULL");
+
+        modelBuilder.Entity<Product>().ToTable(t => t.HasCheckConstraint("CK_Product_UnitPrice_NonNegative", "\"UnitPrice\" >= 0"));
+        modelBuilder.Entity<Payment>().ToTable(t => t.HasCheckConstraint("CK_Payment_Amount_Positive", "\"Amount\" > 0"));
+        modelBuilder.Entity<CreditNote>().ToTable(t => t.HasCheckConstraint("CK_CreditNote_Amount_Positive", "\"Amount\" > 0"));
     }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)

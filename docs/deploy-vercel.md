@@ -2,18 +2,20 @@
 
 Live demo: **https://mini-invoice-api.vercel.app** (web UI) and **/swagger** (API). Both run in demo mode, described below.
 
-There are two ways to run it:
+There are three ways to run it:
 
-| | **A. Demo mode** (what the live demo uses) | **B. Real databases** |
-| --- | --- | --- |
-| Data | SQLite inside the container, plus an in-memory audit log. Sample data is created on every start. | Azure SQL Database (free offer) and MongoDB Atlas (free) |
-| External accounts | None besides Vercel | Azure and Atlas |
-| Persistence | **Resets** when the instance sleeps (about 5 min idle). If several instances run, each has its own data. | Persistent |
-| Same business rules | Yes: numbering, idempotency, retries and concurrency are covered by `DemoModeTests` | Yes |
+| | **A. Demo mode + Neon Postgres** (what the live demo uses) | **A0. Demo mode, SQLite** | **B. Real databases** |
+| --- | --- | --- | --- |
+| Data | One shared Postgres database (Neon free plan via the Vercel Marketplace). Audit entries are kept in its outbox table. Sample data is loaded once. | A SQLite file inside each instance | Azure SQL Database (free offer) and MongoDB Atlas (free) |
+| External accounts | Vercel only (Neon is installed from the Marketplace) | None | Azure and Atlas |
+| Consistency | **Every instance sees the same data** | **Each instance has its own data.** Vercel starts more instances under concurrent load, so records "disappear". Use it only for local or single-instance runs. | Shared |
 
-## A. Demo mode (no databases)
+All three apply the same business rules, and `DemoModeTests` runs on both SQLite and Postgres. Numbering, idempotency, retries and concurrency are covered.
 
-1. Run `vercel link` in the repository root, then set these production environment variables:
+## A. Demo mode on Neon Postgres
+
+1. Install Neon from the Marketplace: https://vercel.com/marketplace/neon. Choose the **Free** plan in **Singapore (aws-ap-southeast-1)** and connect it to the project. This sets `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct).
+2. Set these production environment variables:
 
    | Name | Value |
    | --- | --- |
@@ -21,11 +23,19 @@ There are two ways to run it:
    | `DemoMode__Enabled` | `true` |
    | `Swagger__Enabled` | `true` |
 
-2. Run `vercel deploy --prod`. That's all: on start, the API creates the SQLite schema and loads the Thai sample data.
+3. Run `vercel deploy --prod`. On start, the API reads `DATABASE_URL`, takes a Postgres advisory lock over the unpooled connection, creates the schema from the model and loads the Thai sample data. Instances that start at the same moment wait on the lock, then find the work done.
 
-To try demo mode locally: `docker run -p 8080:8080 -e DemoMode__Enabled=true -e Swagger__Enabled=true <image built from Dockerfile.vercel>`.
+How the Postgres demo keeps the same guarantees:
+- **Numbering:** `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` locks the counter row until the transaction ends.
+- **Concurrent edits:** `xmin` replaces `rowversion`, so a concurrent edit fails with 409 instead of overwriting.
+- **Retries:** transient errors are retried, for example while Neon wakes from scale-to-zero.
 
-Demo mode builds the schema from the EF model (`EnsureCreated`), because the migrations are SQL Server only. The document-number upsert is written separately for SQLite, and SQLite allows one writer at a time, so concurrent issues still get unique, consecutive numbers. There is no `rowversion` on SQLite; overpayment is still prevented because each payment reads the balance inside a write transaction.
+Schema changes are not migrated on Postgres, because the schema is built from the model (`EnsureCreated`). After a model change, drop the demo database's tables, for example by resetting the Neon branch, and redeploy.
+
+## A0. Demo mode on SQLite (local only)
+
+Without `DATABASE_URL`, demo mode falls back to a SQLite file per instance:
+`docker run -p 8080:8080 -e DemoMode__Enabled=true -e Swagger__Enabled=true <image built from Dockerfile.vercel>`.
 
 ## B. Real databases
 
