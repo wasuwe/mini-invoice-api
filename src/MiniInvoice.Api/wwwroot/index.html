@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mini Invoice · ระบบใบแจ้งหนี้และใบกำกับภาษี</title>
-  <link rel="stylesheet" href="app.css?v=6">
+  <link rel="stylesheet" href="app.css?v=8">
 </head>
 <body>
   <!-- Sign-in -->
@@ -46,14 +46,16 @@
 
   <!-- Application -->
   <div class="shell" id="app" hidden>
-    <aside class="sidebar" aria-label="เมนูหลัก">
-      <div class="brand"><span class="brand-mark">฿</span><div><div class="brand-name">Mini Invoice</div><div class="brand-org" id="org-name"></div></div></div>
+    <aside class="sidebar" id="sidebar" aria-label="เมนูหลัก">
+      <div class="brand"><span class="brand-mark">฿</span><div><div class="brand-name">Mini Invoice</div><div class="brand-org" id="org-name"></div></div>
+        <button type="button" class="nav-close" id="nav-close" aria-label="ปิดเมนู">✕</button></div>
       <nav class="nav" id="nav"></nav>
       <div class="sidebar-foot">Demo environment · API v1</div>
     </aside>
+    <div class="nav-scrim" id="nav-scrim" aria-hidden="true"></div>
     <div class="main">
       <header class="topbar">
-        <button type="button" class="btn btn-ghost menu-toggle" id="menu-toggle" aria-label="เปิดเมนู">☰</button>
+        <button type="button" class="btn btn-ghost menu-toggle" id="menu-toggle" aria-label="เปิดเมนู" aria-expanded="false" aria-controls="sidebar">☰</button>
         <nav class="crumbs" id="crumbs" aria-label="ตำแหน่ง"></nav>
         <div class="spacer"></div>
         <span class="demo-badge">DEMO</span>
@@ -71,6 +73,6 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
   <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
