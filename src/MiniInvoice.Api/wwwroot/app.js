@@ -127,17 +127,48 @@ class ApiError extends Error {
 }
 
 // Server messages are English and may contain ids; map the common ones to plain Thai.
+/** The API answers in English for integrators; the UI shows the common validation messages in Thai. */
+const VALIDATION_TH = [
+  [/valid 13-digit Thai tax ID/i, () => "เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง (ต้องเป็นตัวเลข 13 หลักที่ถูกต้องตามหลักตรวจสอบ)"],
+  [/Branch Code' must be 5 digits/i, () => "รหัสสาขาต้องเป็นตัวเลข 5 หลัก (00000 = สำนักงานใหญ่)"],
+  [/exceeds what can still be credited \((\d+(?:\.\d+)?)\)/i, (m) => `จำนวนเงินเกินยอดที่ยังลดหนี้ได้ (${baht(Number(m[1]))})`],
+  [/exceeds the outstanding balance of (\d+(?:\.\d+)?)/i, (m) => `จำนวนเงินเกินยอดค้างชำระ (${baht(Number(m[1]))})`],
+  [/Due date is before/i, () => "วันครบกำหนดอยู่ก่อนวันออกใบ กรุณาแก้ไขใบร่างก่อน"],
+  [/reason is required to reject/i, () => "กรุณาระบุเหตุผล"],
+  [/Sku' may contain only/i, () => "รหัสสินค้าใช้ได้เฉพาะตัวอักษรอังกฤษ ตัวเลข จุด ขีดล่าง และขีดกลาง"],
+  [/required when no product/i, () => "กรุณาระบุรายละเอียด หน่วย และราคา เมื่อไม่ได้เลือกสินค้า"],
+  [/could not be converted|JSON|is not valid/i, () => "รูปแบบข้อมูลไม่ถูกต้อง กรุณาตรวจสอบตัวเลขและวันที่"],
+  [/must not be empty|is required/i, () => "กรุณากรอกข้อมูลที่จำเป็นให้ครบ"],
+  [/must be greater than '0'/i, () => "จำนวนต้องมากกว่า 0"],
+  [/already exists|already used/i, () => "ข้อมูลนี้มีอยู่ในระบบแล้ว"],
+];
+function thaiValidation(message) {
+  for (const [re, text] of VALIDATION_TH) {
+    const m = re.exec(message);
+    if (m) return text(m);
+  }
+  return message;
+}
+
+/** Sample data and background jobs act as "system"; show that in Thai. */
+const who = (name) => (!name || name === "system" ? "ระบบ" : name);
+
 function friendlyMessage(status, problem) {
   if (status === 404) return "ไม่พบข้อมูลที่ต้องการ อาจถูกลบไปแล้วหรือลิงก์ไม่ถูกต้อง";
   if (status === 409) {
     const detail = problem?.detail ?? "";
+    if (problem?.approvalRequired) return "รายการนี้ต้องได้รับอนุมัติก่อน กรุณาส่งคำขออนุมัติ";
+    if (/already waiting for approval/i.test(detail)) return "มีคำขออนุมัติเรื่องนี้ของใบนี้รออยู่แล้ว ดูได้ที่หน้ารออนุมัติ";
+    if (/request was already/i.test(detail)) return "คำขอนี้ถูกพิจารณาไปแล้ว กรุณาโหลดหน้าใหม่";
+    if (/credit notes need an issued/i.test(detail)) return "ออกใบลดหนี้ได้เฉพาะใบที่ออกแล้วเท่านั้น";
     if (/changed by someone else/i.test(detail)) return "ข้อมูลนี้เพิ่งถูกแก้ไขโดยผู้ใช้อื่น กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง";
     if (/already exists/i.test(detail)) return "ข้อมูลนี้มีอยู่ในระบบแล้ว";
     if (/used by invoices|referenced/i.test(detail)) return "ข้อมูลนี้ถูกใช้ในใบแจ้งหนี้แล้วจึงลบไม่ได้ ให้ปิดใช้งานแทน";
     if (/only drafts/i.test(detail)) return "ทำรายการนี้ได้เฉพาะใบร่างเท่านั้น";
     if (/has payments/i.test(detail)) return "ใบนี้มีการรับชำระแล้ว จึงยกเลิกไม่ได้ ให้ออกใบลดหนี้แทน";
-    if (/credit notes/i.test(detail)) return "ใบนี้มีใบลดหนี้แล้ว จึงยกเลิกไม่ได้";
+    if (/has credit notes/i.test(detail)) return "ใบนี้มีใบลดหนี้แล้ว จึงยกเลิกไม่ได้";
     if (/fully paid/i.test(detail)) return "ใบนี้ชำระครบแล้ว";
+    if (/cannot be voided/i.test(detail)) return "ใบนี้อยู่ในสถานะที่ยกเลิกไม่ได้แล้ว";
     return "ไม่สามารถทำรายการได้ เนื่องจากสถานะของเอกสารไม่อนุญาต";
   }
   if (status === 422) return "คำขอนี้ถูกส่งไปแล้วด้วยข้อมูลที่ต่างกัน กรุณาปิดหน้าต่างแล้วทำรายการใหม่";
@@ -163,9 +194,13 @@ async function api(path, { method = "GET", body, headers = {}, raw = false } = {
 
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
+    if (response.status === 403 && /approve their own/i.test(problem?.detail ?? "")) throw new ApiError("ผู้ขออนุมัติไม่สามารถอนุมัติคำขอของตัวเองได้ ต้องให้ผู้อนุมัติคนอื่นพิจารณา", 403);
     if (response.status === 403) throw new ApiError(`บทบาท${ROLE[role()] ?? ""}ไม่มีสิทธิ์ทำรายการนี้`);
     if (response.status === 429) throw new ApiError("มีการเรียกใช้งานถี่เกินไป กรุณารอสักครู่");
-    const fieldErrors = problem?.errors ? Object.values(problem.errors).flat().join(" ") : "";
+    let fieldMessages = problem?.errors ? [...new Set(Object.values(problem.errors).flat().map(thaiValidation))] : [];
+    // A body that cannot be read also reports "field is required"; the format message alone says it better.
+    if (fieldMessages.some((m) => m.startsWith("รูปแบบข้อมูล"))) fieldMessages = fieldMessages.filter((m) => m.startsWith("รูปแบบข้อมูล"));
+    const fieldErrors = fieldMessages.join(" ");
     const reference = response.headers.get("X-Correlation-Id");
     const message = fieldErrors || friendlyMessage(response.status, problem) || problem?.detail || "ไม่สามารถทำรายการได้";
     // Server faults show the reference so the user can quote it to support.
@@ -580,14 +615,14 @@ async function viewInvoice(id) {
       { title: "จำนวน", num: true, cell: (n) => money(n.amount) },
     ], credits.items)) : null,
     card("ประวัติการดำเนินการ", null, h("div", { class: "card-body" }, h("ul", { class: "timeline" }, audit.items.slice().reverse().map((a) =>
-      h("li", {}, h("div", {}, h("strong", {}, ACTION[a.action] ?? a.action), h("div", { class: "when" }, `${a.actor} · ${fmtDateTime(a.at)}`))))))));
+      h("li", {}, h("div", {}, h("strong", {}, ACTION[a.action] ?? a.action), h("div", { class: "when" }, `${who(a.actor)} · ${fmtDateTime(a.at)}`))))))));
 
   return h("div", {},
     pageHead([title, " ", statusPills(inv)], c.name, actions),
     inv.status === "Void" ? h("div", { class: "banner banner-bad" }, `ยกเลิกเมื่อ ${fmtDateTime(inv.voidedAt)} · เหตุผล: ${inv.voidReason}`) : null,
     pending.items.map((a) => h("div", { class: "banner banner-warn" },
       h("strong", {}, `รออนุมัติ: ${APPROVAL_KIND[a.kind]}${a.amount ? ` ${baht(a.amount)}` : ""}`),
-      ` · ขอโดย ${a.requestedByName} เมื่อ ${fmtDateTime(a.requestedAt)} · ${a.reason} `,
+      ` · ขอโดย ${who(a.requestedByName)} เมื่อ ${fmtDateTime(a.requestedAt)} · ${a.reason} `,
       h("a", { href: "#/approvals" }, "ไปที่คิวอนุมัติ →"))),
     isOverdue(inv) ? h("div", { class: "banner banner-bad" }, `เกินกำหนดชำระตั้งแต่ ${fmtDate(inv.dueDate)} · คงค้าง ${baht(inv.balance)}`) : null,
     inv.status === "Draft" ? h("div", { class: "banner banner-info" }, "ใบร่างยังไม่ใช่ใบกำกับภาษี เลขที่เอกสารจะถูกกำหนดเมื่อฝ่ายบัญชีออกใบ") : null,
@@ -940,9 +975,9 @@ async function viewApprovals() {
       { title: "เรื่อง", cell: (a) => [h("strong", {}, APPROVAL_KIND[a.kind]), h("span", { class: "sub" }, h("a", { href: `#/invoices/${a.invoiceId}` }, a.invoiceNumber))] },
       { title: "จำนวน", num: true, cell: (a) => (a.amount ? money(a.amount) : "—") },
       { title: "เหตุผล", cell: (a) => a.reason },
-      { title: "ผู้ขอ", cell: (a) => [a.requestedByName, h("span", { class: "sub" }, fmtDateTime(a.requestedAt))] },
+      { title: "ผู้ขอ", cell: (a) => [who(a.requestedByName), h("span", { class: "sub" }, fmtDateTime(a.requestedAt))] },
       { title: "สถานะ", cell: (a) => [approvalPill(a.status),
-        a.decidedByName ? h("span", { class: "sub" }, `${a.decidedByName} · ${fmtDateTime(a.decidedAt)}${a.decisionNote ? ` · ${a.decisionNote === "Invoice was voided." ? "ใบแจ้งหนี้ถูกยกเลิกแล้ว" : a.decisionNote}` : ""}${a.resultReference ? ` · ${a.resultReference}` : ""}`) : null] },
+        a.decidedByName ? h("span", { class: "sub" }, `${who(a.decidedByName)} · ${fmtDateTime(a.decidedAt)}${a.decisionNote ? ` · ${a.decisionNote === "Invoice was voided." ? "ใบแจ้งหนี้ถูกยกเลิกแล้ว" : a.decisionNote}` : ""}${a.resultReference ? ` · ${a.resultReference}` : ""}`) : null] },
       { title: "", cell: (a) => (a.status === "Pending" && can.accounting() ? approvalActions(a) : null) },
     ], page.items, { empty: approvalFilter === "Pending" ? "ไม่มีรายการรออนุมัติ" : "ไม่พบรายการ" }));
   }
@@ -970,27 +1005,27 @@ function approvalActions(a) {
       title: own ? "ผู้ขออนุมัติไม่สามารถอนุมัติคำขอของตัวเองได้" : null,
       onclick: () => decide(a, true),
     }, "อนุมัติ"),
-    h("button", { type: "button", class: "btn btn-sm", onclick: () => decide(a, false) }, own ? "ถอนคำขอ" : "ไม่อนุมัติ"),
+    h("button", { type: "button", class: "btn btn-sm", onclick: () => decide(a, false, own) }, own ? "ถอนคำขอ" : "ไม่อนุมัติ"),
     own ? h("span", { class: "small muted" }, "คำขอของคุณ") : null);
 }
 
-async function decide(a, approve) {
-  const note = h("textarea", { class: "input", rows: 2, maxlength: 500, required: !approve, placeholder: approve ? "หมายเหตุ (ไม่บังคับ)" : "เหตุผลที่ไม่อนุมัติ" });
+async function decide(a, approve, withdraw = false) {
+  const note = h("textarea", { class: "input", rows: 2, maxlength: 500, required: !approve, placeholder: approve ? "หมายเหตุ (ไม่บังคับ)" : withdraw ? "เหตุผลที่ถอนคำขอ" : "เหตุผลที่ไม่อนุมัติ" });
   await openForm({
-    title: `${approve ? "อนุมัติ" : "ไม่อนุมัติ"}: ${APPROVAL_KIND[a.kind]} ${a.invoiceNumber}`,
-    submitText: approve ? "อนุมัติและดำเนินการ" : "ยืนยันไม่อนุมัติ", danger: !approve,
+    title: `${approve ? "อนุมัติ" : withdraw ? "ถอนคำขอ" : "ไม่อนุมัติ"}: ${APPROVAL_KIND[a.kind]} ${a.invoiceNumber}`,
+    submitText: approve ? "อนุมัติและดำเนินการ" : withdraw ? "ยืนยันถอนคำขอ" : "ยืนยันไม่อนุมัติ", danger: !approve,
     body: [
       h("dl", { class: "meta" },
         h("dt", {}, "ใบแจ้งหนี้"), h("dd", {}, a.invoiceNumber),
         a.amount ? [h("dt", {}, "จำนวนเงิน"), h("dd", {}, baht(a.amount))] : null,
         h("dt", {}, "เหตุผลของผู้ขอ"), h("dd", {}, a.reason),
-        h("dt", {}, "ผู้ขอ"), h("dd", {}, a.requestedByName)),
+        h("dt", {}, "ผู้ขอ"), h("dd", {}, who(a.requestedByName))),
       approve ? h("div", { class: "banner banner-info" }, a.kind === "VoidInvoice" ? "เมื่ออนุมัติ ใบแจ้งหนี้จะถูกยกเลิกทันที" : "เมื่ออนุมัติ ระบบจะออกใบลดหนี้ทันที") : null,
       field(approve ? "หมายเหตุ" : "เหตุผล", note),
     ],
     submit: async () => {
       const result = await api(`approvals/${a.id}/${approve ? "approve" : "reject"}`, { method: "POST", body: { note: note.value || null } });
-      toast(approve ? `อนุมัติแล้ว${result.resultReference ? ` · ออก ${result.resultReference}` : ""}` : "บันทึกการไม่อนุมัติแล้ว");
+      toast(approve ? `อนุมัติแล้ว${result.resultReference ? ` · ออก ${result.resultReference}` : ""}` : withdraw ? "ถอนคำขอแล้ว" : "บันทึกการไม่อนุมัติแล้ว");
       refreshPendingCount();
       route();
     },
