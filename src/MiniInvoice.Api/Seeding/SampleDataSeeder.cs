@@ -1,9 +1,11 @@
+using MiniInvoice.Application.Approvals;
 using MiniInvoice.Application.Auth;
 using MiniInvoice.Application.Common;
 using MiniInvoice.Application.Customers;
 using MiniInvoice.Application.Invoices;
 using MiniInvoice.Application.Payments;
 using MiniInvoice.Application.Products;
+using MiniInvoice.Domain.Approvals;
 using MiniInvoice.Domain.Invoices;
 using MiniInvoice.Domain.Payments;
 using MiniInvoice.Domain.Users;
@@ -24,6 +26,7 @@ public sealed class SampleDataSeeder(
     ProductService products,
     InvoiceService invoices,
     PaymentService payments,
+    ApprovalService approvals,
     ICustomerRepository customerRepository,
     IUserRepository userRepository,
     IPasswordHasher passwordHasher,
@@ -125,7 +128,12 @@ public sealed class SampleDataSeeder(
             new(mouse.Id, null, null, 10, null),
         ]), ct);
         await invoices.IssueAsync(mistake.Id, ct);
-        await invoices.VoidAsync(mistake.Id, new("ออกใบแจ้งหนี้ผิดลูกค้า"), ct);
+        // Voiding goes through maker-checker like any real void: requested, then approved.
+        var voidRequest = await approvals.RequestAsync(new(ApprovalKind.VoidInvoice, mistake.Id, null, "ออกใบแจ้งหนี้ผิดลูกค้า"), ct);
+        await approvals.ApproveAsync(voidRequest.Id, new("ตรวจสอบแล้ว ออกใบใหม่ให้ลูกค้าที่ถูกต้อง"), ct);
+
+        // 6. A large credit note waiting for approval, so the approvals queue is not empty.
+        await approvals.RequestAsync(new(ApprovalKind.CreditNote, hardware.Id, 35_203m, "รับคืนโน้ตบุ๊ก 1 เครื่อง (ชำรุดจากการขนส่ง)"), ct);
 
         logger.LogInformation("Seeded sample data: 4 customers, 5 products, 5 invoices");
         return true;
