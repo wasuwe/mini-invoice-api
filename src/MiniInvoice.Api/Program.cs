@@ -9,7 +9,10 @@ using Serilog.Formatting.Compact;
 
 Log.Logger = new LoggerConfiguration()
     .WriteTo.Console(new RenderedCompactJsonFormatter())
-    .CreateBootstrapLogger();
+    // A plain logger, not CreateBootstrapLogger(): a bootstrap (reloadable) logger can be frozen
+    // only once per process, which breaks when tests start several hosts in parallel. The host
+    // builds its own configured logger below and replaces this one.
+    .CreateLogger();
 
 try
 {
