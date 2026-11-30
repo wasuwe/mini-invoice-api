@@ -15,6 +15,10 @@ Sign in with one click as any role, or use one of these accounts (password `Demo
 | Sales | `sales@demo.local` | Customers and draft invoices |
 | Auditor | `auditor@demo.local` | Read everything, change nothing |
 
+| Dashboard | Thai tax-invoice PDF |
+| --- | --- |
+| [![Dashboard with sales by month, receivables, AR aging and latest invoices](docs/media/invoice-dashboard.png)](docs/media/invoice-dashboard.png) | [![Invoice / tax invoice PDF with VAT and the total in Thai words](docs/media/invoice-pdf.png)](docs/media/invoice-pdf.png) |
+
 Try: the dashboard (sales, receivables, AR aging) → open an invoice → download the Thai tax-invoice PDF → record a payment → see the audit trail name who did it.
 
 > Demo data is shared by every visitor; please don't enter real information. The demo runs on Vercel with a Neon Postgres database ([how](docs/deploy-vercel.md)).
