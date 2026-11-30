@@ -14,7 +14,7 @@ All three apply the same business rules, and `DemoModeTests` runs on both SQLite
 
 ## A. Demo mode on Neon Postgres
 
-1. Install Neon from the Marketplace: https://vercel.com/marketplace/neon. Choose the **Free** plan in **Singapore (aws-ap-southeast-1)** and connect it to the project. This sets `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct).
+1. Install Neon from the Marketplace: https://vercel.com/marketplace/neon. Choose the **Free** plan and a region, and connect it to the project. The live demo uses **US East (aws-us-east-1)**; keep the API in the same region (see the note under B). This sets `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct).
 2. Set these production environment variables:
 
    | Name | Value |
