@@ -10,10 +10,10 @@ Sign in with one click as any role, or use one of these accounts (password `Demo
 
 | Role | Email | Can do |
 | --- | --- | --- |
-| Admin (ผู้ดูแลระบบ) | `admin@demo.local` | Everything, incl. products and users |
-| Accountant (ฝ่ายบัญชี) | `accountant@demo.local` | Issue invoices, record payments, void, credit notes, reports |
-| Sales (ฝ่ายขาย) | `sales@demo.local` | Customers and draft invoices |
-| Auditor (ผู้ตรวจสอบ) | `auditor@demo.local` | Read everything, change nothing |
+| Admin | `admin@demo.local` | Everything, incl. products and users |
+| Accountant | `accountant@demo.local` | Issue invoices, record payments, void, credit notes, reports |
+| Sales | `sales@demo.local` | Customers and draft invoices |
+| Auditor | `auditor@demo.local` | Read everything, change nothing |
 
 Try: the dashboard (sales, receivables, AR aging) → open an invoice → download the Thai tax-invoice PDF → record a payment → see the audit trail name who did it.
 
