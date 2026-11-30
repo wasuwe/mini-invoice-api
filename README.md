@@ -130,3 +130,7 @@ The dependency rule is enforced by `tests/MiniInvoice.UnitTests/Architecture/Lay
 - [x] Seed data and `.http` samples
 - [x] Free demo on Vercel: https://mini-invoice-api.vercel.app (web UI), /swagger (API) (demo mode on a shared Neon Postgres database with sample data). Real databases (Azure SQL free + Atlas free) are also documented; see [docs/deploy-vercel.md](docs/deploy-vercel.md)
 - [ ] AWS deployment: Terraform for ECS Fargate + RDS SQL Server + MongoDB Atlas is in [`infra/`](infra/README.md) (validated, not yet applied)
+
+## Author
+
+Built by Wasu W. ([@wasuwe](https://github.com/wasuwe)).
